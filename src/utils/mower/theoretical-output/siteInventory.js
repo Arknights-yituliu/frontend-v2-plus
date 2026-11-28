@@ -73,7 +73,7 @@ export function useMowerSiteInventory() {
         status.value = 'empty'
         return
       }
-      const payload = await getAkAccountOperators(account.akUid)
+      const payload = await getAkAccountOperators(account.akUid, account.source)
       if (!current()) return
       const normalized = mapTclMowerInventory(payload, account.akUid)
       entries.value = normalized

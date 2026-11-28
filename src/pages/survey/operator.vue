@@ -1117,15 +1117,15 @@ async function switchAkAccount(account) {
     return
   }
 
-  // 存在未上传的修改时先阻止切换，避免未保存的改动丢失
-  if (manualDirtyCount.value > 0) {
+  // 存在未上传的修改时先阻止切换，避免未保存的改动丢失（上传功能下线期间不再拦截）
+  if (MANUAL_UPLOAD_ENABLED && manualDirtyCount.value > 0) {
     createMessage({type: 'warn', text: '存在未上传的修改，请先上传后再切换账号'})
     return
   }
 
   switchingAkUid.value = account.akUid
   try {
-    const operatorPayload = await getAkAccountOperators(account.akUid)
+    const operatorPayload = await getAkAccountOperators(account.akUid, account.source)
     const list = toOperatorDataList(operatorPayload?.items)
     operatorList.value = createOperatorList(list)
     currentAkUid.value = account.akUid
@@ -1196,6 +1196,10 @@ const operatorLevelOptions = Array.from({length: 91}, (_, index) => index)
 const operatorEliteOptions = [0, 1, 2]
 const operatorMasteryOptions = [0, 1, 2, 3]
 const operatorModuleOptions = [0, 1, 2, 3]
+// 手动上传功能开关：暂时下线「上传到手动版」入口，保留代码便于后续恢复
+const MANUAL_UPLOAD_ENABLED = false
+// 列表模式开关：暂时下线卡片/列表视图切换入口，保留代码便于后续恢复
+const OPERATOR_LIST_MODE_ENABLED = false
 // 手动版数据的保存中状态
 const manualSaving = ref(false)
 // 本次编辑中发生变更、待保存的干员 charId 集合
@@ -1753,6 +1757,7 @@ onBeforeUnmount(() => {
               />
             </div>
             <v-btn
+              v-if="OPERATOR_LIST_MODE_ENABLED"
               class="operator-import-action"
               color="primary"
               variant="outlined"
@@ -1767,6 +1772,7 @@ onBeforeUnmount(() => {
               </span>
             </v-btn>
             <v-btn
+              v-if="MANUAL_UPLOAD_ENABLED"
               class="operator-import-action"
               color="primary"
               variant="outlined"

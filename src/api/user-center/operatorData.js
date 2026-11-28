@@ -19,7 +19,7 @@ export default {
             return {code: 200, msg: "操作成功", data: []}
         }
 
-        const operatorList = await getAkAccountOperators(latestAccount.akUid)
+        const operatorList = await getAkAccountOperators(latestAccount.akUid, latestAccount.source)
         return {code: 200, msg: "操作成功", data: toOperatorDataList(operatorList?.items)}
     },
 

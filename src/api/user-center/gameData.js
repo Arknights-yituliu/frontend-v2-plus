@@ -2,6 +2,8 @@ import tclService from "/src/api/user-center/tclClient.js";
 
 // TCL OAuth 游戏数据接口路径：读写游戏账号与干员数据
 const OAUTH_AK_ACCOUNTS_PATH = "/oauth2/ak-accounts";
+// 按游戏账号 UID 全量拉取干员数据
+const OAUTH_AK_ACCOUNTS_OPERATORS_PATH = "/oauth2/ak-accounts/operators";
 // 默认数据来源路径：设置读取干员数据不传 akUid 时默认返回的条目
 const OAUTH_AK_ACCOUNTS_DEFAULT_UPDATE_PATH = "/oauth2/ak-accounts/default/update";
 const OAUTH_AK_ACCOUNTS_ITEMS_PATH = "/oauth2/ak-accounts/items";
@@ -61,13 +63,19 @@ async function setDefaultAkAccount(data) {
  * 按游戏账号 UID 全量拉取干员数据（TCL OAuth 游戏数据接口）
  *
  * <p>需要 TCL access_token 具备 gama-data.read 授权范围，且该 akUid 在当前用户名下；
- * 该账号无数据时 items 为空数组。失败提示由 tclService 响应拦截器统一弹出。</p>
+ * 该账号无数据时 items 为空数组。source 为必填项：不传时服务端会按 skland 解析，
+ * manual 个人存档将读不到数据，故此处强制要求显式传入。
+ * 失败提示由 tclService 响应拦截器统一弹出。</p>
  *
  * @param {string} akUid 游戏账号 UID
+ * @param {string} source 数据来源：skland 森空岛自动导入，manual 用户手动上传（必填）
  * @returns {Promise<{akUid: string, items: Array<Object>}>} 该账号的干员全量数据
  */
-async function getAkAccountOperators(akUid) {
-  return tclService.get(`${OAUTH_AK_ACCOUNTS_PATH}/operators`, {params: {akUid}});
+async function getAkAccountOperators(akUid, source) {
+  if (!source) {
+    throw new Error('读取干员数据时必须指定数据来源 source');
+  }
+  return tclService.get(OAUTH_AK_ACCOUNTS_OPERATORS_PATH, {params: {akUid, source}});
 }
 
 /**
