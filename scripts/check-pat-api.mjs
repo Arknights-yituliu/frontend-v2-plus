@@ -10,6 +10,7 @@ const managementSource = (await source('src/api/user-center/pat.js')).replace(/e
 const issuanceSource = (await source('src/api/backend/userInfo.js')).replace('export default', 'return')
 const card = await source('src/components/account/OpenApiTokenCard.vue')
 const cardSource = card.match(/<script setup>([\s\S]*?)<\/script>/)[1]
+const prefixedPat = `tlc_pat_${'a'.repeat(64)}`
 const ref = value => ({value})
 const computed = get => ({get value() {return get()}})
 
@@ -19,13 +20,17 @@ function fixture(overrides = {}) {
     userInfoAPI: {generateOpenApiPat: async (...args) => {calls.issue.push(args)}},
     listPats: async () => [], listOAuthScopes: async () => [],
     revokePat: async token => {calls.revoke.push(token)},
-    listAkAccounts: async () => [{akUid: '123', source: 'skland'}, {akUid: 'manual', source: 'manual'}],
+    listAkAccounts: async () => [
+      {akUid: '123', source: 'skland'},
+      {akUid: '12345_1', source: 'custom'},
+      {akUid: '12345_2', source: 'third_party'},
+    ],
     ensureTclToken: async () => 'oauth-access',
     createMessage: message => {calls.messages.push(message)},
     copyTextToClipboard() {}, ...overrides,
   }
   const api = new Function('computed', 'onMounted', 'ref', ...Object.keys(deps), cardSource + `
-    return {fetchAccounts, fetchTokens, generateToken, gameAccounts, selectedGameUid,
+    return {fetchAccounts, fetchTokens, generateToken, accountOptions, gameAccounts, selectedGameUid,
       accountLoadError, isAccountsLoading, hasTokenForScope, tokenList,
       openDeleteConfirm, confirmDeleteToken, getTokenAccountText, generatingScope};
   `)(computed, () => {}, ref, ...Object.values(deps))
@@ -51,16 +56,46 @@ test('local issuance sends account and expiry as JSON without browser refresh cr
   assert.equal('params' in sent, false)
 })
 
-test('account picker excludes manual entries and issues a read-only PAT for the selected account', async () => {
+test('account picker includes game accounts and all profiles and issues a read PAT with the selected source', async () => {
   const {api, calls} = fixture()
   await api.fetchAccounts()
   await api.fetchTokens()
   assert.equal(api.isAccountsLoading.value, false)
-  assert.deepEqual(api.gameAccounts.value.map(item => item.akUid), ['123'])
+  assert.deepEqual(api.gameAccounts.value.map(item => item.akUid), ['123', '12345_1', '12345_2'])
+  assert.equal(api.accountOptions.value[2].title, '个人存档 12345_2')
   assert.equal(api.selectedGameUid.value, '123')
   await api.generateToken('arknights-data.read', '只读 PAT')
   assert.deepEqual(calls.issue, [[315360000, 'arknights-data.read', '只读 PAT', {game_uid: '123', game_name: '明日方舟', source: 'skland'}]])
+  api.selectedGameUid.value = '12345_2'
+  await api.generateToken('arknights-data.read', '只读 PAT')
+  assert.deepEqual(calls.issue[1][3], {game_uid: '12345_2', game_name: '明日方舟', source: 'third_party'})
   assert.equal(api.generatingScope.value, '')
+})
+
+test('legacy skland PATs with no explicit skland source allow reissuance', async () => {
+  const {api, calls} = fixture()
+  await api.fetchAccounts()
+  await api.fetchTokens()
+  for (const payload of [{game_uid: '123'}, {game_uid: '123', source: 'web'}, {game_uid: '123', source: 'script'}]) {
+    api.tokenList.value = [{token: prefixedPat, scope: 'arknights-data.read', payload}]
+    assert.equal(api.hasTokenForScope('arknights-data.read'), false)
+  }
+  await api.generateToken('arknights-data.read', '只读 PAT')
+  assert.deepEqual(calls.issue[0][3], {game_uid: '123', game_name: '明日方舟', source: 'skland'})
+  api.tokenList.value.push({token: prefixedPat, scope: 'arknights-data.read', payload: calls.issue[0][3]})
+  assert.equal(api.hasTokenForScope('arknights-data.read'), true)
+})
+
+test('profile read PATs match by UID across non-skland sources', async () => {
+  const {api} = fixture()
+  await api.fetchAccounts()
+  api.selectedGameUid.value = '12345_2'
+  for (const source of ['custom', 'manual', 'third_party', undefined]) {
+    const pat = {token: prefixedPat, scope: 'arknights-data.read', payload: {game_uid: '12345_2', source}}
+    api.tokenList.value = [pat]
+    assert.equal(api.hasTokenForScope('arknights-data.read'), true)
+    assert.equal(api.getTokenAccountText(pat), '个人存档 12345_2')
+  }
 })
 
 test('write-only issuance remains available beside a read-only PAT and blocks duplicate writes', async () => {
@@ -89,11 +124,11 @@ test('account load failure clears stale selection and prevents issuance', async 
   assert.equal(calls.issue.length, 0)
 })
 
-test('duplicate prevention matches the selected account and permission across supported scope formats', () => {
+test('duplicate prevention matches the selected account and permission across supported scope formats', async () => {
   const {api} = fixture()
-  api.selectedGameUid.value = '123'
+  await api.fetchAccounts()
   for (const scope of ['arknights-data.read', ['arknights-data.read'], '["arknights-data.read"]', 'arknights-data.read,arknights-data.write']) {
-    api.tokenList.value = [{scope, payload: {game_uid: '123'}, expiresInSeconds: 30}]
+    api.tokenList.value = [{token: prefixedPat, scope, payload: {game_uid: '123', source: 'skland'}, expiresInSeconds: 30}]
     assert.equal(api.hasTokenForScope('arknights-data.read'), true)
   }
   api.tokenList.value = [
@@ -102,14 +137,17 @@ test('duplicate prevention matches the selected account and permission across su
     {scope: 'arknights-data.read', payload: null, expiresInSeconds: 30},
   ]
   assert.equal(api.hasTokenForScope('arknights-data.read'), false)
-  api.tokenList.value = [{scope: ['arknights-data.read', 'arknights-data.write'], payload: {gameUid: '123'}}]
+  api.tokenList.value = [{token: prefixedPat, scope: ['arknights-data.read', 'arknights-data.write'], payload: {gameUid: '123', source: 'skland'}}]
   assert.equal(api.hasTokenForScope('arknights-data.read'), true)
   assert.equal(api.hasTokenForScope('arknights-data.write'), true)
 })
 
 test('historical tokens remain visible and revokable without changing OAuth token cache', async () => {
   const {api, calls} = fixture()
-  const legacy = {id: 99, token: 'a'.repeat(64), payload: null}
+  const legacy = {id: 99, token: 'a'.repeat(64), scope: 'arknights-data.read', payload: {game_uid: '123', source: 'skland'}}
+  await api.fetchAccounts()
+  api.tokenList.value = [legacy]
+  assert.equal(api.hasTokenForScope('arknights-data.read'), false)
   assert.match(api.getTokenAccountText(legacy), /历史令牌/)
   assert.match(api.getTokenAccountText({token: 'tlc_pat_fixture', payload: null}), /未指定账号/)
   api.openDeleteConfirm(legacy)

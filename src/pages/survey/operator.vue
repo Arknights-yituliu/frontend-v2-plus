@@ -3,19 +3,18 @@
 // 以及森空岛凭证、官网 Token、森空岛扫码三种导入方式。
 // ===== 业务接口：干员数据 / 森空岛凭证 / 导入保存 / 手动版 =====
 import {createMessage} from "/src/utils/message.js";
-import operatorDataAPI from "/src/api/user-center/operatorData.js"
 import sklandCredentialAPI from "/src/api/backend/sklandCredential.js"
 import {
   saveAkAccountOperators,
   listAkAccounts,
   setDefaultAkAccount,
   getAkAccountOperators,
-  saveManualOperators
+  createAkProfile
 } from "/src/api/user-center/gameData.js"
 import {
   buildTclOperatorSavePayload,
   toOperatorDataList,
-  buildManualOperatorSavePayload
+  buildCustomOperatorSavePayload
 } from "/src/utils/survey/tclOperatorData.js"
 // ===== Vue API、图鉴数据与通用工具 =====
 import {onBeforeUnmount, onMounted, ref, computed, watch} from "vue";
@@ -40,7 +39,7 @@ import {formatNumber} from "/src/utils/format.js";
 import operatorProgressionStatisticsDataCache from "@/plugins/indexedDB/operatorProgressionStatisticsData.js";
 import SklandAPI from '/src/utils/survey/skland.js';
 import { copyTextToClipboard } from "/src/utils/copyText.js";
-import { userInfo } from "/src/api/user-center/userSession.js";
+import { getUserInfo, userInfo } from "/src/api/user-center/userSession.js";
 import { useRoute, useRouter } from "vue-router";
 import Login from "/src/pages/account/login.vue";
 import QRCode from 'qrcode';
@@ -528,10 +527,13 @@ let displayOperatorList = ref([])  //干员列表
 
 // 用户历史导入（已绑定）的游戏账号列表，最近导入的在前
 const akAccountList = ref([])
-// 当前页面展示干员数据的游戏账号 UID（即最近导入的账号）
-const currentAkUid = ref('')
-// 正在切换中的账号 UID，用于按钮 loading 与防重复点击
-const switchingAkUid = ref('')
+const currentAccountKey = ref('')
+const switchingAccountKey = ref('')
+const loadingOperatorData = ref(false)
+
+function accountKey(account) {
+  return `${account.source}:${account.akUid}`
+}
 
 // 干员练度大数据：charId → 各等级 / 技能 / 模组的全服达成率
 let operatorProgressionStatisticsMap = new Map()
@@ -1073,20 +1075,8 @@ function playProgressionHighlight(highlight){
  * 拉取当前用户历史导入（已绑定）的游戏账号列表向页面展示
  */
 async function loadAkAccountList() {
-  if (!hasStoredUserToken()) {
-    akAccountList.value = []
-    currentAkUid.value = ''
-    return
-  }
-
-  try {
-    const accounts = await listAkAccounts()
-    akAccountList.value = accounts || []
-    // 干员数据默认取用户设置的默认来源（未设置时按最近变更倒序），列表首条即页面上当前展示的账号
-    currentAkUid.value = accounts?.[0]?.akUid || ''
-  } catch (error) {
-    console.error(error)
-  }
+  akAccountList.value = hasStoredUserToken() ? (await listAkAccounts()) || [] : []
+  return akAccountList.value
 }
 
 /**
@@ -1113,7 +1103,8 @@ function formatAkAccountDate(account) {
  * @param {Object} account 游戏账号
  */
 async function switchAkAccount(account) {
-  if (!account?.akUid || account.akUid === currentAkUid.value || switchingAkUid.value) {
+  if (!account?.akUid || accountKey(account) === currentAccountKey.value ||
+      switchingAccountKey.value || loadingOperatorData.value || manualSaving.value) {
     return
   }
 
@@ -1123,16 +1114,16 @@ async function switchAkAccount(account) {
     return
   }
 
-  switchingAkUid.value = account.akUid
+  switchingAccountKey.value = accountKey(account)
   try {
     const operatorPayload = await getAkAccountOperators(account.akUid, account.source)
     const list = toOperatorDataList(operatorPayload?.items)
     operatorList.value = createOperatorList(list)
-    currentAkUid.value = account.akUid
+    currentAccountKey.value = accountKey(account)
     applyDefaultOwnFilter()
     createMessage({type: 'success', text: `已切换至账号 ${account.akUid}，共 ${list.length} 条数据`})
 
-    // 切换成功后把该账号设为默认数据来源：下次进入页面或第三方 API 不传 akUid 读取时优先返回它
+    // 切换成功后保存默认数据来源，下次进入页面优先读取它
     // 设置失败不影响本次切换，错误提示由 tclService 响应拦截器统一弹出
     if (account.source) {
       try {
@@ -1144,37 +1135,31 @@ async function switchAkAccount(account) {
   } catch (error) {
     console.error(error)
   } finally {
-    switchingAkUid.value = ''
+    switchingAccountKey.value = ''
   }
 }
 
 /**
  * 找回填写过的角色信息
  */
-function getOperatorData() {
-  if (!hasStoredUserToken()) {
-    sectionPanels.value = ['importExport']
-    operatorList.value = createOperatorList()
-    applyDefaultOwnFilter()
-    loadAkAccountList()
-    return
-  }
-
-  // 账号列表与干员数据同时请求，账号列表仅用于页面展示
-  loadAkAccountList()
-  //根据一图流的token查询用户填写的干员数据
-  operatorDataAPI.getOperatorData().then((response) => {
-    let list = response.data || []; //后端返回的数据
-    // 有数据时收起导入区；无数据时自动展开，引导用户先导入
+async function getOperatorData() {
+  if (loadingOperatorData.value) return
+  loadingOperatorData.value = true
+  try {
+    const accounts = await loadAkAccountList()
+    const account = accounts.find((item) => item.defaultFlag) ?? accounts[0]
+    const payload = account ? await getAkAccountOperators(account.akUid, account.source) : undefined
+    const list = toOperatorDataList(payload?.items)
+    currentAccountKey.value = account ? accountKey(account) : ''
     sectionPanels.value = list.length > 0 ? [] : ['importExport']
     operatorList.value = createOperatorList(list)
-    // 默认只看已招募：无数据时列表为空，同时自动展开导入面板引导导入
     applyDefaultOwnFilter()
-    createMessage({type:'success',text:"导入了 " + list.length + " 条数据"});
-
-  }).catch(() => {
+    if (account) createMessage({type: 'success', text: `导入了 ${list.length} 条数据`})
+  } catch {
     sectionPanels.value = ['importExport']
-  });
+  } finally {
+    loadingOperatorData.value = false
+  }
 }
 
 /**
@@ -1202,6 +1187,21 @@ const MANUAL_UPLOAD_ENABLED = false
 const OPERATOR_LIST_MODE_ENABLED = false
 // 手动版数据的保存中状态
 const manualSaving = ref(false)
+const customUploadDialog = ref(false)
+const createProfileOption = 'new'
+const uploadProfileUid = ref(createProfileOption)
+const uploadProfileSuffix = ref('')
+const uploadProfileOptions = computed(() => [
+  ...akAccountList.value
+    .filter((account) => account.source !== 'skland')
+    .map((account) => ({title: account.akUid, value: account.akUid})),
+  {title: '创建或获取个人存档', value: createProfileOption},
+])
+const validUploadProfile = computed(() =>
+  uploadProfileUid.value === createProfileOption
+    ? /^[0-9]$/.test(uploadProfileSuffix.value)
+    : uploadProfileOptions.value.some((option) => option.value === uploadProfileUid.value),
+)
 // 本次编辑中发生变更、待保存的干员 charId 集合
 const manualDirtyCharIds = ref(new Set())
 // 列表模式图标下拉菜单：{ operator, field, options, top, left }
@@ -1403,14 +1403,22 @@ function toggleOperatorViewMode() {
   clearAllOperatorFilterActions()
 }
 
-/**
- * 全量上传手动版数据：提交当前列表中的全部干员
- */
-async function saveManualOperatorData() {
-  if (manualSaving.value || operatorList.value.length === 0) {
+function openCustomUploadDialog() {
+  if (!hasStoredUserToken()) {
+    loginDialog.value = true
     return
   }
+  const profile = akAccountList.value.find((account) =>
+    account.source !== 'skland' && accountKey(account) === currentAccountKey.value,
+  )
+  uploadProfileUid.value = profile?.akUid ?? createProfileOption
+  uploadProfileSuffix.value = ''
+  customUploadDialog.value = true
+}
 
+/** 将当前列表完整保存到选定的个人存档。 */
+async function saveManualOperatorData() {
+  if (manualSaving.value || operatorList.value.length === 0 || !validUploadProfile.value) return
   if (!hasStoredUserToken()) {
     loginDialog.value = true
     return
@@ -1419,15 +1427,34 @@ async function saveManualOperatorData() {
   const operators = operatorList.value
   manualSaving.value = true
   try {
-    const result = await saveManualOperators(buildManualOperatorSavePayload(operators))
+    const subaccountUid = uploadProfileUid.value
+    if (subaccountUid === createProfileOption) {
+      const {uid} = await getUserInfo()
+      if (!/^[1-9][0-9]*$/.test(String(uid))) {
+        createMessage({type: 'error', text: '无法获取酸橙云 UID，请重新登录'})
+        return
+      }
+      const profile = await createAkProfile(`${uid}_${uploadProfileSuffix.value}`)
+      const accounts = await loadAkAccountList()
+      const target = accounts.find((account) => account.akUid === profile.subaccountUid && account.source !== 'skland')
+      if (!target) {
+        createMessage({type: 'error', text: '未能从账号列表读取目标存档，请重试'})
+        return
+      }
+      uploadProfileUid.value = target.akUid
+      return
+    }
+    const result = await saveAkAccountOperators(buildCustomOperatorSavePayload(operators, subaccountUid))
     // 服务端返回新增 / 更新 / 未变更条数，三项之和为本次提交的干员数
     const {createdCount = 0, updatedCount = 0, unchangedCount = 0} = result || {}
     // 上传成功后清空待上传标记
     manualDirtyCharIds.value.clear()
+    customUploadDialog.value = false
     createMessage({
       type: 'success',
-      text: `手动版已全量上传：新增 ${createdCount} 条，更新 ${updatedCount} 条，未变更 ${unchangedCount} 条`
+      text: `已上传到个人存档 ${subaccountUid}：新增 ${createdCount} 条，更新 ${updatedCount} 条，未变更 ${unchangedCount} 条`
     })
+    await loadAkAccountList()
   } catch (error) {
     console.error(error)
   } finally {
@@ -1777,8 +1804,8 @@ onBeforeUnmount(() => {
               color="primary"
               variant="outlined"
               :loading="manualSaving"
-              :disabled="operatorList.length === 0"
-              @click="saveManualOperatorData()"
+              :disabled="operatorList.length === 0 || loadingOperatorData || Boolean(switchingAccountKey)"
+              @click="openCustomUploadDialog"
             >
               <v-icon class="operator-import-action-icon">mdi-cloud-upload</v-icon>
               <span class="operator-import-action-copy">
@@ -1810,17 +1837,18 @@ onBeforeUnmount(() => {
           <div class="operator-account-history-actions">
             <v-btn
                 v-for="account in akAccountList"
-                :key="account.akUid"
+                :key="accountKey(account)"
                 :class="['operator-import-action', 'operator-account-history-action']"
-                :color="account.akUid === currentAkUid ? 'primary' : undefined"
-                :variant="account.akUid === currentAkUid ? 'flat' : 'outlined'"
-                :loading="switchingAkUid === account.akUid"
+                :color="accountKey(account) === currentAccountKey ? 'primary' : undefined"
+                :variant="accountKey(account) === currentAccountKey ? 'flat' : 'outlined'"
+                :loading="switchingAccountKey === accountKey(account)"
+                :disabled="loadingOperatorData || manualSaving"
                 @click="switchAkAccount(account)"
             >
               <v-icon class="operator-import-action-icon">mdi-account</v-icon>
               <span class="operator-import-action-copy">
                 <span class="operator-import-action-title">{{ account.akUid }}</span>
-                <span class="operator-import-action-desc">{{ formatAkAccountDate(account) }}</span>
+                <span class="operator-import-action-desc">{{ account.source === 'skland' ? '森空岛' : '个人存档' }} · {{ formatAkAccountDate(account) }}</span>
               </span>
             </v-btn>
           </div>
@@ -2131,6 +2159,36 @@ onBeforeUnmount(() => {
             </template>
           </v-data-table>
         </v-card-text>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog v-model="customUploadDialog" :persistent="manualSaving" max-width="460">
+      <v-card title="上传到个人存档">
+        <form @submit.prevent="saveManualOperatorData">
+          <v-card-text>
+            <v-select
+                v-model="uploadProfileUid"
+                :items="uploadProfileOptions"
+                :disabled="manualSaving"
+                label="目标存档"
+            />
+            <v-text-field
+                v-if="uploadProfileUid === createProfileOption"
+                v-model="uploadProfileSuffix"
+                :disabled="manualSaving"
+                label="存档后缀（0–9）"
+                inputmode="numeric"
+                maxlength="1"
+            />
+          </v-card-text>
+          <v-card-actions>
+            <v-spacer />
+            <v-btn :disabled="manualSaving" @click="customUploadDialog = false">取消</v-btn>
+            <v-btn type="submit" color="primary" :disabled="!validUploadProfile" :loading="manualSaving">
+              {{ uploadProfileUid === createProfileOption ? '创建或获取存档' : '确认上传' }}
+            </v-btn>
+          </v-card-actions>
+        </form>
       </v-card>
     </v-dialog>
 

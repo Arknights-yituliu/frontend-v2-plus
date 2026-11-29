@@ -2,7 +2,7 @@
  * TCL OAuth 游戏数据接口（干员数据）字段映射
  *
  * 接口见《OAuth游戏数据接口文档》：
- * - 读取：GET /oauth2/ak-accounts/operators?akUid=
+ * - 读取：GET /oauth2/ak-accounts/operators?akUid=…&source=…
  * - 保存：POST /oauth2/ak-accounts/operators/save
  *
  * TCL 与前端字段名不同，读写两侧在此集中对齐：
@@ -50,10 +50,11 @@ function buildSkinEntries(skins) {
 /**
  * 将森空岛同步数据转换为 TCL 保存接口的请求体
  * @param {Object} warehouseData 森空岛同步数据（含 uid、已格式化的 operatorDataList 与 itemList，可选 skins）
- * @returns {{playerInfo: {akUid: string}, operators: Array<Object>, items: Array<{itemId: string, count: string}>, skins?: Array<{skinId: string, gainTs: number}>}} TCL 保存接口请求体
+ * @returns {{source: "skland", playerInfo: {akUid: string}, operators: Array<Object>, items: Array<{itemId: string, count: string}>, skins?: Array<{skinId: string, gainTs: number}>}} TCL 保存接口请求体
  */
 function buildTclOperatorSavePayload(warehouseData) {
   const payload = {
+    source: "skland",
     playerInfo: {akUid: String(warehouseData?.uid ?? "")},
     operators: (warehouseData?.operatorDataList || []).map((operator) => ({
       id: operator.charId,
@@ -116,39 +117,29 @@ function mapTclOperatorItem(item, own) {
 /**
  * 将 TCL 干员数据转换为前端干员列表记录
  *
- * <p>TCL 的 items 只包含该账号实际拥有的干员，因此 own 恒为 true；
+ * <p>TCL 的 items 包含账号或存档的干员记录；
  * 未出现在 items 中的干员由调用方补默认值（own: false）。</p>
  *
  * @param {Array<Object>} items TCL 返回的干员数组
  * @returns {Array<Object>} 前端字段格式的干员记录（charId/elite/potential/skill/mod 等）
  */
 function toOperatorDataList(items) {
-  return (items || []).map((item) => mapTclOperatorItem(item, true))
+  return (items || []).map((item) => mapTclOperatorItem(item, Number(item.owned ?? 1) === 1))
 }
 
 /**
- * 将 TCL 手动修改版干员数组转换为前端干员列表记录
- *
- * <p>手动版额外包含 owned（1 是、0 否，缺省按 0），转换为前端 own 布尔值；
- * 未出现在数组中的干员由调用方补默认值（own: false）。</p>
- *
- * @param {Array<Object>} items GET /oauth2/ak-accounts/manual-operators 返回的干员数组
- * @returns {Array<Object>} 前端字段格式的干员记录（含 own）
- */
-function toManualOperatorDataList(items) {
-  return (items || []).map((item) => mapTclOperatorItem(item, Number(item.owned) === 1))
-}
-
-/**
- * 将前端干员记录转换为 TCL 手动修改版保存接口的请求体
+ * 将前端干员记录转换为个人存档上传请求体
  *
  * <p>数值字段统一兜底为 0：接口对缺省 / null / 空字符串按 0 落库，不表示沿用旧值。</p>
  *
  * @param {Array<Object>} operators 前端干员记录（含 own 与各练度字段）
- * @returns {{operators: Array<Object>}} TCL 手动版保存接口请求体
+ * @param {string} subaccountUid 目标个人存档的完整 UID
+ * @returns {{source: "custom", subaccountInfo: {subaccountUid: string}, operators: Array<Object>}}
  */
-function buildManualOperatorSavePayload(operators = []) {
+function buildCustomOperatorSavePayload(operators, subaccountUid) {
   return {
+    source: "custom",
+    subaccountInfo: {subaccountUid},
     operators: (operators || []).map((operator) => ({
       id: operator.charId,
       owned: operator.own ? 1 : 0,
@@ -173,6 +164,5 @@ export {
   buildTclOperatorSavePayload,
   buildSkinEntries,
   toOperatorDataList,
-  toManualOperatorDataList,
-  buildManualOperatorSavePayload,
+  buildCustomOperatorSavePayload,
 }

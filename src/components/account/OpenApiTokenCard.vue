@@ -19,14 +19,25 @@ const selectedGameUid = ref("");
 const isAccountsLoading = ref(true);
 const accountLoadError = ref("");
 const accountOptions = computed(() => gameAccounts.value.map((account) => ({
-  title: `游戏账号 UID ${account.akUid}`,
+  title: `${account.source === "skland" ? "游戏账号 UID" : "个人存档"} ${account.akUid}`,
   value: String(account.akUid),
 })));
 const tokenList = ref([]);
+function isPrefixedPat(item) {
+  return String(item.token ?? "").startsWith("tlc_pat_");
+}
+
 function hasTokenForScope(scope) {
-  return selectedGameUid.value !== "" && tokenList.value.some((item) => {
+  const account = gameAccounts.value.find((entry) => String(entry.akUid) === selectedGameUid.value);
+  if (!account) return false;
+
+  return tokenList.value.some((item) => {
     const gameUid = item.payload?.game_uid ?? item.payload?.gameUid;
-    return String(gameUid ?? "") === selectedGameUid.value && parseScope(item.scope).includes(scope);
+    if (String(gameUid ?? "") !== selectedGameUid.value || !parseScope(item.scope).includes(scope)) {
+      return false;
+    }
+    if (scope !== READ_SCOPE) return true;
+    return isPrefixedPat(item) && (item.payload?.source === "skland") === (account.source === "skland");
   });
 }
 const generatingScope = ref("");
@@ -245,14 +256,14 @@ function getRemainText(item) {
   return hours >= 1 ? `剩余 ${hours} 小时` : `剩余 ${Math.floor(seconds / 60)} 分钟`;
 }
 
-/** 新 PAT 强制绑定森空岛账号；手动来源不满足 PAT 消费端的绑定校验。 */
+/** 读取可绑定 PAT 的游戏账号和个人存档。 */
 async function fetchAccounts() {
   isAccountsLoading.value = true;
   accountLoadError.value = "";
   try {
     if (!await ensureTclToken()) throw new Error("未登录");
     const accounts = await listAkAccounts();
-    gameAccounts.value = (accounts || []).filter((item) => item.source === "skland" && item.akUid);
+    gameAccounts.value = (accounts || []).filter((item) => item.akUid && item.source);
     if (!gameAccounts.value.some((item) => String(item.akUid) === selectedGameUid.value)) {
       selectedGameUid.value = gameAccounts.value.length ? String(gameAccounts.value[0].akUid) : "";
     }
@@ -266,10 +277,11 @@ async function fetchAccounts() {
 }
 
 function getTokenAccountText(item) {
+  if (!isPrefixedPat(item)) return "历史令牌：沿用默认数据来源";
   const gameUid = item.payload?.game_uid ?? item.payload?.gameUid;
-  if (gameUid) return `游戏账号 UID ${gameUid}`;
-  return String(item.token || "").startsWith("tlc_pat_")
-    ? "未指定账号，无法读取干员数据" : "历史令牌：沿用默认数据来源";
+  if (!gameUid) return "未指定账号，无法读取干员数据";
+  const label = item.payload?.source === "skland" ? "游戏账号 UID" : "个人存档";
+  return `${label} ${gameUid}`;
 }
 
 onMounted(async () => {

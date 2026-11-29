@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises'
 import {latestMowerSiteAccount, mapTclMowerInventory, mapSiteMowerInventory} from '../src/utils/mower/theoretical-output/siteInventoryMapping.js'
 
 const uid = '12345678'
+const sklandAccount = {akUid: uid, source: 'skland'}
 const uc = items => ({akUid: uid, items})
 const card = (id, evolvePhase, level) => ({id, evolvePhase, level, rarity: 5, potentialRank: 2, mainSkillLevel: 7})
 
@@ -59,8 +60,12 @@ function fixture(overrides = {}, initialSession = {token: 'session-a', uid: '11'
     ref: value => ({value}), watch: (getter, callback) => {hooks.watch = callback; return () => {}},
     onActivated: callback => {hooks.activate = callback}, onDeactivated: callback => {hooks.deactivate = callback},
     onMounted: callback => {hooks.mount = callback}, onBeforeUnmount: callback => {hooks.unmount = callback},
-    listAkAccounts: async () => [{akUid: uid, updateTime: '2026-10-02'}],
-    getAkAccountOperators: async () => uc([card('char_002_amiya', 1, 12)]),
+    listAkAccounts: async () => [{...sklandAccount, updateTime: '2026-10-02'}],
+    getAkAccountOperators: async (akUid, source) => {
+      assert.equal(akUid, sklandAccount.akUid)
+      assert.equal(source, sklandAccount.source)
+      return uc([card('char_002_amiya', 1, 12)])
+    },
     userInfo: {value: {uid: initialSession.uid, token: initialSession.token}}, ensureTclToken: async () => 'uc-token',
     refreshTclToken: async () => 'refreshed-token', clearTclToken: () => {},
     latestMowerSiteAccount, mapTclMowerInventory,
@@ -86,6 +91,22 @@ assert.equal(success.inventory.status.value, 'ready')
 assert.deepEqual(success.inventory.entries.value, [{operator: 'char_002_amiya', elitePhase: 1, level: 12}])
 assert.equal(success.inventory.accountLabel.value, `游戏账号 UID ${uid}`)
 assert.equal(success.inventory.updatedAt.value, '2026-10-02')
+
+for (const profileSource of ['custom', 'third_party']) {
+  const profile = {akUid: '12345_旧存档', source: profileSource, defaultFlag: true}
+  const personal = fixture({
+    listAkAccounts: async () => [sklandAccount, profile],
+    getAkAccountOperators: async (akUid, source) => {
+      assert.equal(akUid, profile.akUid)
+      assert.equal(source, profileSource)
+      return {akUid, items: [{...card('char_002_amiya', 1, 12), owned: 1}]}
+    },
+  })
+  personal.hooks.mount()
+  await flush()
+  assert.equal(personal.inventory.status.value, 'ready')
+  assert.equal(personal.inventory.accountLabel.value, `个人存档 ${profile.akUid}`)
+}
 
 const malformed = fixture({getAkAccountOperators: async () => ({akUid: uid})})
 malformed.hooks.mount()
@@ -134,7 +155,7 @@ switching = fixture({
   clearTclToken: () => {cachedToken = null},
   ensureTclToken: () => cachedToken ? Promise.resolve(cachedToken) : issuing ?? Promise.resolve(cachedToken = switching.storage.get('USER_TOKEN')),
   refreshTclToken: () => refreshing ?? Promise.resolve(cachedToken = switching.storage.get('USER_TOKEN')),
-  listAkAccounts: async () => {observedTokens.push(cachedToken); return [{akUid: uid}]},
+  listAkAccounts: async () => {observedTokens.push(cachedToken); return [sklandAccount]},
 })
 switching.hooks.mount()
 switching.changeSession('session-b', '22')
@@ -162,7 +183,7 @@ async function checkColdMount({pendingIssue, pendingRefresh, initiallyCached}) {
       return token ? Promise.resolve(token) : issuePromise ?? Promise.resolve(token = 'fresh-session-b-token')
     },
     refreshTclToken: () => {refreshCalls++; return refreshPromise ?? Promise.resolve(token = 'refreshed-session-b-token')},
-    listAkAccounts: async () => {reads.push(token); return [{akUid: uid}]},
+    listAkAccounts: async () => {reads.push(token); return [sklandAccount]},
   }, {token: 'session-b', uid: '22'})
   cold.hooks.mount()
   await flush()

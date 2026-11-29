@@ -4,19 +4,23 @@ function fail(message) {
   throw new Error(`一图流干员库：${message}`)
 }
 
-export function normalizeMowerAccountUid(value) {
+export function normalizeMowerAccountUid(value, source) {
+  if ((source ?? 'skland') !== 'skland') {
+    if (typeof value === 'string' && /^[1-9][0-9]*_[^_]+$/u.test(value) && [...value].length <= 32) return value
+    fail('个人存档 UID 无效')
+  }
   if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return String(value)
   if (typeof value === 'string' && /^\d+$/.test(value.trim()) && /[1-9]/.test(value)) return value.trim()
   fail('游戏账号 UID 无效')
 }
 
-/** TCL lists accounts in most-recent-import order, also used by My Operators. */
+/** Use the default account when one is set, as on My Operators. */
 export function latestMowerSiteAccount(accounts) {
   if (!Array.isArray(accounts)) fail('游戏账号列表格式错误')
   if (!accounts.length) return null
-  const account = accounts[0]
+  const account = accounts.find((item) => item?.defaultFlag) ?? accounts[0]
   if (!account || typeof account !== 'object' || Array.isArray(account)) fail('游戏账号格式错误')
-  return {...account, akUid: normalizeMowerAccountUid(account.akUid)}
+  return {...account, akUid: normalizeMowerAccountUid(account.akUid, account.source)}
 }
 
 function mapRows(rows, idField, phaseField) {
@@ -27,7 +31,7 @@ function mapRows(rows, idField, phaseField) {
     if (!row || typeof row !== 'object' || Array.isArray(row)) fail(`第 ${line} 条干员格式错误`)
     if (row.own !== undefined && typeof row.own !== 'boolean') fail(`第 ${line} 条持有状态无效`)
     // The site fills missing catalog rows with own:false/level:0. Neither is an owned card.
-    if (row.own === false || row.level === 0) return
+    if (row.own === false || row.owned === 0 || row.level === 0) return
     const rawId = typeof row[idField] === 'string' ? row[idField].trim() : ''
     if (!/^char_[a-zA-Z0-9_]+$/.test(rawId)) fail(`第 ${line} 条干员 ID 无效`)
     const elitePhase = row[phaseField], level = row.level
@@ -51,11 +55,11 @@ function mapRows(rows, idField, phaseField) {
 }
 
 /** Validate the complete TCL account response before interpreting any owned rows. */
-export function mapTclMowerInventory(payload, akUid) {
+export function mapTclMowerInventory(payload, akUid, source) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !Array.isArray(payload.items)) {
     fail('干员接口返回格式错误')
   }
-  if (normalizeMowerAccountUid(payload.akUid) !== normalizeMowerAccountUid(akUid)) fail('干员数据所属账号不一致')
+  if (normalizeMowerAccountUid(payload.akUid, source) !== normalizeMowerAccountUid(akUid, source)) fail('干员数据所属账号不一致')
   return mapRows(payload.items, 'id', 'evolvePhase')
 }
 

@@ -75,9 +75,10 @@ export function useMowerSiteInventory() {
       }
       const payload = await getAkAccountOperators(account.akUid, account.source)
       if (!current()) return
-      const normalized = mapTclMowerInventory(payload, account.akUid)
+      const normalized = mapTclMowerInventory(payload, account.akUid, account.source)
       entries.value = normalized
-      accountLabel.value = `游戏账号 UID ${account.akUid}`
+      const label = account.source === 'skland' ? '游戏账号 UID' : '个人存档'
+      accountLabel.value = `${label} ${account.akUid}`
       updatedAt.value = typeof account.updateTime === 'string' ? account.updateTime : null
       status.value = normalized.length ? 'ready' : 'empty'
     } catch (cause) {
