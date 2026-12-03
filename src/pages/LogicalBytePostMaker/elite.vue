@@ -181,6 +181,7 @@
               <li>上传后在输入框输入角色名即可显示对应的字段名</li>
             </ol>
           </div>
+          <button type="button" class="json-upload-btn clear-character-data-btn" :disabled="jsonLoading" @click="clearCharacterData">清除本地角色数据</button>
           <div class="json-module-header material-value-header">
             <h3>材料理智</h3>
           </div>
@@ -388,6 +389,7 @@ import { dateFormat } from '/src/utils/dateUtil.js'
 import { getItemInfoList } from '/src/utils/item/itemValue.js'
 import { defaultConfig, getStageConfig } from '/src/utils/user/userConfig.js'
 import {
+  clearLogicalByteCharacterData,
   loadLogicalByteCharacterData,
   normalizeLogicalByteCharacterData,
   saveLogicalByteCharacterData,
@@ -501,10 +503,24 @@ const loadJsonFromStorage = () => {
       console.log('已从本地存储恢复角色数据')
       return true
     }
+    characterData.value = {}
+    lastJsonLoadTime.value = ''
   } catch (error) {
     console.error('从本地恢复JSON数据失败:', error)
   }
   return false
+}
+
+function clearCharacterData() {
+  try {
+    clearLogicalByteCharacterData()
+    if (jsonFileInput.value) jsonFileInput.value.value = ''
+    jsonLoadError.value = ''
+    ElMessage.success('已清除本地角色数据，恢复使用内置数据')
+  } catch (error) {
+    console.error('清除本地角色数据失败:', error)
+    ElMessage.error('清除本地角色数据失败')
+  }
 }
 
 const loadStoredPageData = () => {
@@ -2092,6 +2108,10 @@ onMounted(() => {
   font-size: 1rem;
   font-weight: 600;
   color: #333;
+}
+
+.clear-character-data-btn {
+  margin-top: 12px;
 }
 
 .material-value-header {

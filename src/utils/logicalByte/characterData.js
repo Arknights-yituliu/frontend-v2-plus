@@ -136,6 +136,19 @@ export function saveLogicalByteCharacterData(data) {
   return savedAt
 }
 
+export function clearLogicalByteCharacterData() {
+  const storage = getLocalStorage()
+  if (!storage) {
+    throw new Error('localStorage is unavailable')
+  }
+
+  storage.removeItem(CHARACTER_DATA_STORAGE_KEY)
+  storage.removeItem(CHARACTER_DATA_UPDATED_AT_STORAGE_KEY)
+  window.dispatchEvent(new CustomEvent(CHARACTER_DATA_UPDATED_EVENT, {
+    detail: { savedAt: '' },
+  }))
+}
+
 export function subscribeLogicalByteCharacterData(callback) {
   if (typeof window === 'undefined' || typeof callback !== 'function') {
     return () => {}
