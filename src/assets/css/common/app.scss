@@ -2,7 +2,15 @@ html {
   .v-responsive {
     overflow: visible !important;
   }
+}
 
+html.navigation-drawer-scroll-locked {
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+.navigation-drawer ~ .v-navigation-drawer__scrim {
+  touch-action: none;
 }
 
 .href-black {
@@ -41,6 +49,9 @@ body {
 }
 
 .navigation-drawer {
+  .v-navigation-drawer__content {
+    overscroll-behavior: contain;
+  }
 
   .drawer-navigation {
     .v-list-item {

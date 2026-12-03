@@ -25,7 +25,7 @@ import MaintenanceNotice from '/src/components/layout/MaintenanceNotice.vue'
 import {useDisplay, useTheme} from 'vuetify'
 
 import User from '/src/pages/account/user.vue'
-import {computed, onMounted, ref, shallowRef, watch} from "vue";
+import {computed, onBeforeUnmount, onMounted, ref, shallowRef, watch} from "vue";
 import {useRoute} from "vue-router";
 import {routeMap} from "/src/router/routes";
 import FeedbackTable from '/src/static/json/about/feedback_table.json'
@@ -52,18 +52,26 @@ const themeOverrides = {
 
 
 const theme = useTheme()
-const {mdAndUp} = useDisplay()
+const {mdAndUp, mobile} = useDisplay()
 
 let customTheme = ref("")
 let drawer = ref(true)
 
+watch([drawer, mobile], ([isOpen, isMobile]) => {
+  document.documentElement.classList.toggle('navigation-drawer-scroll-locked', isOpen && isMobile)
+}, {immediate: true})
+
+onBeforeUnmount(() => {
+  document.documentElement.classList.remove('navigation-drawer-scroll-locked')
+})
 
 let currentTheme = ref('dark')
 let naiveTheme = shallowRef(null)
 
 function setTheme(value) {
   theme.change(value)
-  document.getElementsByTagName("html").item(0).className = value;
+  document.documentElement.classList.remove('light', 'dark')
+  document.documentElement.classList.add(value)
   customTheme.value = `theme-${value}`
   if (value === 'dark') {
     naiveTheme.value = darkTheme
