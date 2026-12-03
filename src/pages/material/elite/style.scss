@@ -1,7 +1,7 @@
 .elite-page {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 68px);
+  min-height: calc(100vh - 68px);
 
   .op_title {
     margin-bottom: 6px;
@@ -138,7 +138,7 @@
   //  height: calc(100vh - 80px - 40px) !important;
   //}
   .elite-page {
-    height: calc(100vh - 80px) !important;
+    min-height: calc(100vh - 80px);
 
     .el-checkbox-button__inner {
       padding: 12px 16px;
