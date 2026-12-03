@@ -391,6 +391,7 @@ import { defaultConfig, getStageConfig } from '/src/utils/user/userConfig.js'
 import {
   clearLogicalByteCharacterData,
   loadLogicalByteCharacterData,
+  isExcludedFromRanking,
   normalizeLogicalByteCharacterData,
   saveLogicalByteCharacterData,
   subscribeLogicalByteCharacterData,
@@ -1145,6 +1146,9 @@ function buildRankingContext(map, operatorCostTable) {
   const skillCostsByRarity = new Map()
 
   for (const [charId, operatorCost] of Object.entries(operatorCostTable)) {
+    if (isExcludedFromRanking(charId)) {
+      continue
+    }
     const rarity = getDisplayRarity(charId)
     if (!rarity) {
       continue
@@ -1302,7 +1306,7 @@ function buildMatchedDataFromOperator(operator, context, map) {
     const totalCost = getElite2RankingCost(operatorCost, operator.rarity, map)
     matchedData.elite = {
       cost: formatSlotCost(totalCost),
-      rank: getRank(context.eliteCostsByRarity.get(operator.rarity) || [], totalCost),
+      rank: isExcludedFromRanking(operator.charId) ? '-' : getRank(context.eliteCostsByRarity.get(operator.rarity) || [], totalCost),
     }
   }
 
@@ -1316,7 +1320,7 @@ function buildMatchedDataFromOperator(operator, context, map) {
     const totalCost = getMaterialCost(mergedCost, map)
     matchedData[field] = {
       cost: formatSlotCost(totalCost),
-      rank: getRank(context.skillCostsByRarity.get(operator.rarity) || [], totalCost),
+      rank: isExcludedFromRanking(operator.charId) ? '-' : getRank(context.skillCostsByRarity.get(operator.rarity) || [], totalCost),
     }
   })
 
