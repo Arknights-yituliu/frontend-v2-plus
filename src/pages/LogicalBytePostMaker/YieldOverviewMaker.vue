@@ -43,7 +43,7 @@ const DEFAULT_LAYOUT_SETTINGS = Object.freeze({
   portraitColumnWidth: 220,
   portraitScale: 100,
   portraitOffsetX: 0,
-  portraitOffsetY: 0,
+  portraitOffsetY: -45,
 })
 const layoutControls = [
   { key: 'materialColumnWidth', label: '主要材料栏宽', min: 180, max: 600, step: 5 },
