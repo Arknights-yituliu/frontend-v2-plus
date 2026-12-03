@@ -370,22 +370,18 @@ const STORAGE_KEY = 'logicalByte_elite_settings_v1'
 const LEGACY_STORAGE_KEY = 'logicalByte_data'
 const LEGACY_MIGRATED_STORAGE_KEY = `${STORAGE_KEY}_legacy_migrated`
 
-const ELITE_LMD_COST_BY_RARITY = {
-  3: [10000],
-  4: [15000, 60000],
-  5: [20000, 120000],
-  6: [30000, 180000],
-}
+// 从精零 1 级培养到精二 1 级，不包含精英化费用。
 const ELITE_LEVELING_COST_BY_RARITY = {
-  4: { lmd: 135241, exp: 150200 },
+  4: { lmd: 131241, exp: 150200 },
   5: { lmd: 231947, exp: 239400 },
   6: { lmd: 379841, exp: 361400 },
 }
-const LMD_ITEM_ID = '4001'
-const BASIC_BATTLE_RECORD_ITEM_ID = '2001'
-const BASIC_BATTLE_RECORD_EXP = 200
 
-
+const ELITE_LMD_COST_BY_RARITY = {
+  4: 75000,
+  5: 140000,
+  6: 210000,
+}
 
 // 组件挂载状态
 const isMounted = ref(false)
@@ -1184,26 +1180,21 @@ function getMaterialCost(costObject = {}, map = itemInfoMap.value) {
   }, 0)
 }
 
-function addCostItem(costObject, itemId, count) {
-  const numericCount = Number(count || 0)
-  if (numericCount > 0) {
-    costObject[itemId] = (costObject[itemId] || 0) + numericCount
-  }
-}
-
 function getElite2MergedCost(operatorCost, rarity) {
-  const mergedCost = mergeCostObjects([operatorCost.elite?.[1] || {}, operatorCost.elite?.[2] || {}])
-  const lmdCost = ELITE_LMD_COST_BY_RARITY[rarity] || []
-  if (lmdCost.length > 0) {
-    addCostItem(mergedCost, LMD_ITEM_ID, lmdCost.reduce((total, count) => total + count, 0))
+  const mergedCost = {}
+  for (const phase of [operatorCost.elite?.[1], operatorCost.elite?.[2]]) {
+    for (const [itemId, count] of Object.entries(phase || {})) {
+      if (itemId !== '4001') {
+        mergedCost[itemId] = (mergedCost[itemId] || 0) + Number(count || 0)
+      }
+    }
   }
 
   const levelingCost = ELITE_LEVELING_COST_BY_RARITY[rarity]
   if (levelingCost) {
-    addCostItem(mergedCost, LMD_ITEM_ID, levelingCost.lmd)
-    addCostItem(mergedCost, BASIC_BATTLE_RECORD_ITEM_ID, Math.ceil(levelingCost.exp / BASIC_BATTLE_RECORD_EXP))
+    mergedCost['4001'] = ELITE_LMD_COST_BY_RARITY[rarity] + levelingCost.lmd
+    mergedCost['2003'] = levelingCost.exp / 1000
   }
-
   return mergedCost
 }
 
