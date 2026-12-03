@@ -5,8 +5,9 @@ import ItemImage from '/src/components/sprite/ItemImage.vue'
 import { getOperatorAvatarUrl, getOperatorAvatarStyle, getSkillIconUrl } from '/src/utils/arknightsResource.js'
 import {operatorTableV2} from '/src/utils/gameData.js'
 import fallbackItemInfo from '/src/static/json/material/item_info.json'
-import itemCache from '/src/plugins/indexedDB/itemCache.js'
-import { getStageConfig } from '/src/utils/user/userConfig.js'
+import { dateFormat } from '/src/utils/dateUtil.js'
+import { getItemInfoList } from '/src/utils/item/itemValue.js'
+import { defaultConfig, getStageConfig } from '/src/utils/user/userConfig.js'
 import {
   loadLogicalByteCharacterData,
   normalizeLogicalByteCharacterData,
@@ -34,7 +35,7 @@ const PORTRAIT_BASE_URL = 'https://torappu.prts.wiki/assets/char_portrait'
 const PORTRAIT_DB_NAME = 'logicalByteYieldOverview'
 const PORTRAIT_STORE_NAME = 'operatorPortraits'
 const DEFAULT_LAYOUT_SETTINGS = Object.freeze({
-  materialColumnWidth: 315,
+  materialColumnWidth: 345,
   rowHeight: 96,
   materialGapX: 10,
   materialGapY: 8,
@@ -58,25 +59,20 @@ const portraitLayoutControls = [
 
 const savedSettings = loadYieldOverviewSettings()
 const operatorName = ref(savedSettings.operatorName)
-const selectedOperatorId = ref(savedSettings.selectedOperatorId)
 const itemInfoMap = ref(createItemInfoMap(fallbackItemInfo))
 const itemValueLoading = ref(false)
+const useDefaultItemValues = ref(savedSettings.useDefaultItemValues)
 const showSkillT4Materials = ref(savedSettings.showSkillT4Materials)
-const tableCaptureRef = ref(null)
+const tableCaptureRefs = ref([])
 const isExportingTable = ref(false)
 const layoutSettings = ref(savedSettings.layoutSettings)
-const manualPortraitUrl = ref('')
-const manualPortraitFileName = ref('')
-const autoPortraitFailed = ref(false)
-const autoPortraitLoaded = ref(false)
-const portraitLoading = ref(false)
-let portraitObjectUrl = ''
-let portraitLoadVersion = 0
+const imageTheme = ref(savedSettings.imageTheme)
+const portraits = ref({})
 let portraitDbPromise = null
 let stopCharacterDataSubscription = () => {}
 
 watch(
-  [operatorName, selectedOperatorId, showSkillT4Materials, layoutSettings],
+  [operatorName, showSkillT4Materials, useDefaultItemValues, layoutSettings, imageTheme],
   saveYieldOverviewSettings,
   { deep: true, immediate: true },
 )
@@ -107,103 +103,29 @@ const activeOperatorCostTable = computed(() => ({
   ...uploadedCharacterData.value.operatorCostTable,
 }))
 
-const operatorCandidates = computed(() => {
-  const keyword = operatorName.value.trim()
-  if (!keyword) {
-    return []
-  }
-
-  return Object.entries(activeOperatorTable.value)
-    .filter(([charId, operator]) => {
-      if (!activeOperatorCostTable.value[charId]) {
-        return false
-      }
-
-      const name = operator.name || operatorTableV2[charId]?.name || ''
-      return name.includes(keyword) || charId.includes(keyword)
-    })
+const rankingContext = computed(() => buildRankingContext(itemInfoMap.value))
+const operatorMatches = computed(() => {
+  const candidates = Object.entries(activeOperatorTable.value)
+    .filter(([charId]) => activeOperatorCostTable.value[charId])
     .map(([charId, operator]) => ({
+      ...operator,
       charId,
       name: operator.name || operatorTableV2[charId]?.name || charId,
       rarity: getDisplayRarity(charId),
     }))
-    .sort((a, b) => {
-      const aExact = a.name === keyword || a.charId === keyword ? 0 : 1
-      const bExact = b.name === keyword || b.charId === keyword ? 0 : 1
-      return aExact - bExact || a.name.length - b.name.length
-    })
-})
-
-const matchedOperatorId = computed(() => {
-  if (selectedOperatorId.value) {
-    const selected = operatorCandidates.value.find(item => item.charId === selectedOperatorId.value)
-    if (selected) {
-      return selectedOperatorId.value
+  return operatorName.value.trim().split(/\s+/).filter(Boolean).map(keyword => {
+    const exact = candidates.filter(item => item.name === keyword || item.charId === keyword)
+    const matches = exact.length ? exact : candidates.filter(item => item.name.includes(keyword) || item.charId.includes(keyword))
+    const operator = matches.length === 1 ? matches[0] : null
+    return {
+      keyword,
+      operator,
+      error: operator ? '' : matches.length ? '匹配多个干员' : '未找到干员',
+      rows: operator ? buildOperatorRows(operator, rankingContext.value, itemInfoMap.value) : [],
     }
-  }
-
-  const keyword = operatorName.value.trim()
-  if (!keyword) {
-    return ''
-  }
-
-  const exactMatch = operatorCandidates.value.find(item => item.name === keyword || item.charId === keyword)
-  return exactMatch?.charId || operatorCandidates.value[0]?.charId || ''
+  })
 })
-
-const matchedOperator = computed(() => {
-  const charId = matchedOperatorId.value
-  if (!charId) {
-    return null
-  }
-
-  return {
-    charId,
-    ...(activeOperatorTable.value[charId] || {}),
-    name: activeOperatorTable.value[charId]?.name || operatorTableV2[charId]?.name || charId,
-    rarity: getDisplayRarity(charId),
-  }
-})
-
-const autoPortraitUrl = computed(() => {
-  if (!matchedOperatorId.value || autoPortraitFailed.value) {
-    return ''
-  }
-
-  return `${PORTRAIT_BASE_URL}/${matchedOperatorId.value}_1.png`
-})
-
-const portraitSource = computed(() => manualPortraitUrl.value || autoPortraitUrl.value)
-
-const portraitStatusText = computed(() => {
-  if (!matchedOperator.value) {
-    return '请先选择干员'
-  }
-
-  if (portraitLoading.value) {
-    return '正在读取已保存的立绘'
-  }
-
-  if (manualPortraitUrl.value) {
-    return `手动立绘：${manualPortraitFileName.value || '已上传图片'}`
-  }
-
-  if (autoPortraitFailed.value) {
-    return '未匹配到自动立绘，请手动上传'
-  }
-
-  return autoPortraitLoaded.value ? '已自动匹配半身立绘' : '正在匹配半身立绘'
-})
-
-const rankingContext = computed(() => buildRankingContext(itemInfoMap.value))
-
-const tableRows = computed(() => {
-  if (!matchedOperator.value) {
-    return []
-  }
-
-  return buildOperatorRows(matchedOperator.value, rankingContext.value, itemInfoMap.value)
-})
+const validMatches = computed(() => operatorMatches.value.filter(match => match.operator && match.rows.length))
 
 const overviewStyle = computed(() => ({
   '--overview-card-width':
@@ -219,27 +141,12 @@ const overviewStyle = computed(() => ({
   '--overview-portrait-offset-y': `${layoutSettings.value.portraitOffsetY}px`,
 }))
 
-const hasAmbiguousMatches = computed(() => {
-  if (!operatorName.value.trim()) {
-    return false
-  }
-
-  return operatorCandidates.value.length > 1
-})
-
 const matchStatusText = computed(() => {
-  if (!operatorName.value.trim()) {
-    return '请输入干员名称'
-  }
-
-  if (!matchedOperator.value) {
-    return '未找到干员'
-  }
-
-  return `当前干员：${matchedOperator.value.name}（${matchedOperator.value.rarity}星）`
+  if (!operatorMatches.value.length) return '请输入干员名称'
+  const errors = operatorMatches.value.filter(match => match.error || !match.rows.length)
+    .map(match => `${match.keyword}：${match.error || '没有可展示的数据'}`)
+  return [`已匹配 ${validMatches.value.length} 名干员`, ...errors].join('；')
 })
-
-watch(matchedOperatorId, loadStoredPortrait, { immediate: true })
 
 function getItemValue(item) {
   const value = Number(item?.itemValue ?? item?.itemValueAp ?? 0)
@@ -262,8 +169,9 @@ function createItemInfoMap(list) {
 function loadYieldOverviewSettings() {
   const defaults = {
     operatorName: '斯卡蒂',
-    selectedOperatorId: '',
     showSkillT4Materials: false,
+    useDefaultItemValues: true,
+    imageTheme: 'dark',
     layoutSettings: { ...DEFAULT_LAYOUT_SETTINGS },
   }
 
@@ -294,12 +202,13 @@ function loadYieldOverviewSettings() {
       operatorName: typeof parsedSettings.operatorName === 'string'
         ? parsedSettings.operatorName
         : defaults.operatorName,
-      selectedOperatorId: typeof parsedSettings.selectedOperatorId === 'string'
-        ? parsedSettings.selectedOperatorId
-        : defaults.selectedOperatorId,
+      imageTheme: parsedSettings.imageTheme === 'light' ? 'light' : 'dark',
       showSkillT4Materials: typeof parsedSettings.showSkillT4Materials === 'boolean'
         ? parsedSettings.showSkillT4Materials
         : defaults.showSkillT4Materials,
+      useDefaultItemValues: typeof parsedSettings.useDefaultItemValues === 'boolean'
+        ? parsedSettings.useDefaultItemValues
+        : defaults.useDefaultItemValues,
       layoutSettings: restoredLayoutSettings,
     }
   } catch (error) {
@@ -316,8 +225,9 @@ function saveYieldOverviewSettings() {
   try {
     window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({
       operatorName: operatorName.value,
-      selectedOperatorId: selectedOperatorId.value,
       showSkillT4Materials: showSkillT4Materials.value,
+      useDefaultItemValues: useDefaultItemValues.value,
+      imageTheme: imageTheme.value,
       layoutSettings: layoutSettings.value,
     }))
   } catch (error) {
@@ -390,50 +300,66 @@ async function deleteStoredPortrait(charId) {
   })
 }
 
-function clearManualPortraitPreview() {
-  if (portraitObjectUrl) {
-    URL.revokeObjectURL(portraitObjectUrl)
-    portraitObjectUrl = ''
-  }
-  manualPortraitUrl.value = ''
-  manualPortraitFileName.value = ''
+const portraitVersions = new Map()
+
+function nextPortraitVersion(charId) {
+  const version = (portraitVersions.get(charId) || 0) + 1
+  portraitVersions.set(charId, version)
+  return version
 }
 
-function applyManualPortrait(file, fileName = '') {
-  clearManualPortraitPreview()
-  portraitObjectUrl = URL.createObjectURL(file)
-  manualPortraitUrl.value = portraitObjectUrl
-  manualPortraitFileName.value = fileName || file.name || ''
+function applyManualPortrait(charId, file, fileName = '') {
+  const portrait = portraits.value[charId]
+  if (!portrait) return
+  if (portrait.url) URL.revokeObjectURL(portrait.url)
+  portrait.url = URL.createObjectURL(file)
+  portrait.fileName = fileName || file.name || ''
+  portrait.failed = false
+  portrait.loading = false
 }
 
-async function loadStoredPortrait(charId) {
-  const loadVersion = ++portraitLoadVersion
-  clearManualPortraitPreview()
-  autoPortraitFailed.value = false
-  autoPortraitLoaded.value = false
-
-  if (!charId) {
-    portraitLoading.value = false
-    return
-  }
-
-  portraitLoading.value = true
-  try {
-    const storedPortrait = await getStoredPortrait(charId)
-    if (loadVersion !== portraitLoadVersion || !storedPortrait?.file) {
-      return
-    }
-    applyManualPortrait(storedPortrait.file, storedPortrait.fileName)
-  } catch (error) {
-    console.warn('已保存立绘读取失败:', error)
-  } finally {
-    if (loadVersion === portraitLoadVersion) {
-      portraitLoading.value = false
+watch(() => [...new Set(validMatches.value.map(match => match.operator.charId))].join('|'), async ids => {
+  const activeIds = new Set(ids ? ids.split('|') : [])
+  for (const charId of Object.keys(portraits.value)) {
+    if (!activeIds.has(charId)) {
+      nextPortraitVersion(charId)
+      if (portraits.value[charId].url) URL.revokeObjectURL(portraits.value[charId].url)
+      delete portraits.value[charId]
     }
   }
+  await Promise.all([...activeIds].map(async charId => {
+    if (portraits.value[charId]) return
+    const version = nextPortraitVersion(charId)
+    portraits.value[charId] = { url: '', fileName: '', loading: true, failed: false, loaded: false }
+    try {
+      const stored = await getStoredPortrait(charId)
+      if (portraitVersions.get(charId) !== version) return
+      if (stored?.file) applyManualPortrait(charId, stored.file, stored.fileName)
+    } catch (error) {
+      console.warn('已保存立绘读取失败:', error)
+    } finally {
+      if (portraitVersions.get(charId) === version && portraits.value[charId]) {
+        portraits.value[charId].loading = false
+      }
+    }
+  }))
+}, { immediate: true })
+
+function getPortraitSource(charId) {
+  const portrait = portraits.value[charId]
+  if (!portrait || portrait.loading) return ''
+  return portrait.url || (portrait.failed ? '' : `${PORTRAIT_BASE_URL}/${charId}_1.png`)
 }
 
-async function handlePortraitUpload(event) {
+function portraitStatusText(charId) {
+  const portrait = portraits.value[charId]
+  if (!portrait || portrait.loading) return '正在读取已保存的立绘'
+  if (portrait.url) return `手动立绘：${portrait.fileName || '已上传图片'}`
+  if (portrait.failed) return '未匹配到自动立绘，请手动上传'
+  return portrait.loaded ? '已自动匹配半身立绘' : '正在匹配半身立绘'
+}
+
+async function handlePortraitUpload(event, charId) {
   const input = event.target
   const file = input.files?.[0]
   input.value = ''
@@ -441,18 +367,13 @@ async function handlePortraitUpload(event) {
   if (!file) {
     return
   }
-  if (!matchedOperatorId.value) {
-    ElMessage.warning('请先选择干员')
-    return
-  }
   if (!file.type.startsWith('image/')) {
     ElMessage.warning('请选择图片文件')
     return
   }
 
-  const charId = matchedOperatorId.value
-  applyManualPortrait(file)
-  autoPortraitFailed.value = false
+  nextPortraitVersion(charId)
+  applyManualPortrait(charId, file)
 
   try {
     await saveStoredPortrait(charId, file)
@@ -463,15 +384,12 @@ async function handlePortraitUpload(event) {
   }
 }
 
-async function removeManualPortrait() {
-  const charId = matchedOperatorId.value
-  clearManualPortraitPreview()
-  autoPortraitFailed.value = false
-  autoPortraitLoaded.value = false
-
-  if (!charId) {
-    return
-  }
+async function removeManualPortrait(charId) {
+  nextPortraitVersion(charId)
+  const portrait = portraits.value[charId]
+  if (!portrait) return
+  if (portrait.url) URL.revokeObjectURL(portrait.url)
+  Object.assign(portrait, { url: '', fileName: '', failed: false, loaded: false, loading: false })
 
   try {
     await deleteStoredPortrait(charId)
@@ -482,21 +400,21 @@ async function removeManualPortrait() {
   }
 }
 
-function handlePortraitLoad() {
-  if (!manualPortraitUrl.value) {
-    autoPortraitLoaded.value = true
-  }
+function handlePortraitLoad(charId) {
+  if (portraits.value[charId]) portraits.value[charId].loaded = true
 }
 
-function handlePortraitLoadError() {
-  if (manualPortraitUrl.value) {
-    clearManualPortraitPreview()
-    autoPortraitLoaded.value = false
-    return
+function handlePortraitLoadError(charId) {
+  const portrait = portraits.value[charId]
+  if (!portrait) return
+  if (portrait.url) {
+    URL.revokeObjectURL(portrait.url)
+    portrait.url = ''
+    portrait.fileName = ''
+  } else {
+    portrait.failed = true
   }
-
-  autoPortraitFailed.value = true
-  autoPortraitLoaded.value = false
+  portrait.loaded = false
 }
 
 function getDisplayRarity(charId) {
@@ -751,14 +669,10 @@ function formatCost(value) {
   return Number.isFinite(value) ? value.toFixed(1) : '-'
 }
 
-function selectCandidate(charId) {
-  selectedOperatorId.value = charId
-}
-
-function getExportFileName() {
-  const name = matchedOperator.value?.name || '收益速览'
+function getExportFileName(name) {
   const safeName = name.replace(/[\\/:*?"<>|]/g, '_')
-  return `收益速览制图-${safeName}-${Date.now()}.png`
+  const dateText = dateFormat(new Date(), 'yyyyMMdd').slice(2)
+  return `${dateText}-收益速览-${safeName}.png`
 }
 
 function adjustLayoutSetting(control, direction) {
@@ -780,7 +694,7 @@ function resetPortraitLayoutSettings() {
 }
 
 async function downloadTablePng() {
-  if (!tableCaptureRef.value || isExportingTable.value) {
+  if (!validMatches.value.length || isExportingTable.value) {
     return
   }
 
@@ -790,19 +704,48 @@ async function downloadTablePng() {
     await document.fonts?.ready
 
     const { default: html2canvas } = await import('html2canvas')
-    const canvas = await html2canvas(tableCaptureRef.value, {
-      backgroundColor: null,
-      scale: 2,
-      useCORS: true,
-      allowTaint: false,
-      logging: false,
-    })
-
-    const link = document.createElement('a')
-    link.download = getExportFileName()
-    link.href = canvas.toDataURL('image/png')
-    link.click()
-    ElMessage.success('表格截图已下载')
+    const failures = []
+    const matches = [...validMatches.value]
+    for (const [index, match] of matches.entries()) {
+      try {
+        const element = tableCaptureRefs.value[index]
+        if (!element) throw new Error('预览不存在')
+        await Promise.all([...element.querySelectorAll('img')].map(image => {
+          if (image.complete) return Promise.resolve()
+          return new Promise((resolve, reject) => {
+            const finish = () => {
+              clearTimeout(timer)
+              image.removeEventListener('load', finish)
+              image.removeEventListener('error', finish)
+              resolve()
+            }
+            const timer = setTimeout(() => {
+              image.removeEventListener('load', finish)
+              image.removeEventListener('error', finish)
+              reject(new Error('等待图片加载超时'))
+            }, 15000)
+            image.addEventListener('load', finish, { once: true })
+            image.addEventListener('error', finish, { once: true })
+          })
+        }))
+        const canvas = await html2canvas(element, {
+          backgroundColor: null,
+          scale: 2,
+          useCORS: true,
+          allowTaint: false,
+          logging: false,
+        })
+        const link = document.createElement('a')
+        link.download = getExportFileName(match.operator.name)
+        link.href = canvas.toDataURL('image/png')
+        link.click()
+      } catch (error) {
+        console.error(`下载 ${match.operator.name} 截图失败:`, error)
+        failures.push(`${match.operator.name}（第 ${index + 1} 张）`)
+      }
+    }
+    if (failures.length) ElMessage.warning(`截图失败：${failures.join('、')}`)
+    else ElMessage.success(`已下载 ${matches.length} 张截图`)
   } catch (error) {
     console.error('下载收益速览表格截图失败:', error)
     ElMessage.error(error?.message || '表格截图失败')
@@ -814,7 +757,7 @@ async function downloadTablePng() {
 async function refreshItemValues() {
   itemValueLoading.value = true
   try {
-    const itemList = await itemCache.getItemValueCacheByConfig(getStageConfig())
+    const itemList = await getItemInfoList(useDefaultItemValues.value ? defaultConfig : getStageConfig())
     itemInfoMap.value = createItemInfoMap(itemList)
   } catch (error) {
     console.error(error)
@@ -834,7 +777,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopCharacterDataSubscription()
-  clearManualPortraitPreview()
+  for (const [charId, portrait] of Object.entries(portraits.value)) {
+    nextPortraitVersion(charId)
+    if (portrait.url) URL.revokeObjectURL(portrait.url)
+  }
 })
 </script>
 
@@ -847,21 +793,23 @@ onBeforeUnmount(() => {
 
       <div class="preview-shell">
         <div
-          v-if="matchedOperator && tableRows.length > 0"
-          ref="tableCaptureRef"
+          v-for="(match, matchIndex) in validMatches"
+          :key="matchIndex"
+          :ref="element => { tableCaptureRefs[matchIndex] = element }"
           class="preview-card"
+          :class="{ 'image-theme-light': imageTheme === 'light' }"
         >
           <header class="preview-header">
             <div class="operator-identity">
               <img
                 class="operator-avatar-img operator-avatar-img--bordered"
-                :style="getOperatorAvatarStyle({ size: 68, mobileSize: 40, rarity: matchedOperator.rarity, bordered: true })"
-                :src="getOperatorAvatarUrl(matchedOperator.charId)"
+                :style="getOperatorAvatarStyle({ size: 68, mobileSize: 40, rarity: match.operator.rarity, bordered: true })"
+                :src="getOperatorAvatarUrl(match.operator.charId)"
                 alt=""
               />
               <div>
-                <div class="operator-name">{{ matchedOperator.name }}</div>
-                <div class="operator-meta">{{ matchedOperator.rarity }}星养成材料收益速览</div>
+                <div class="operator-name">{{ match.operator.name }}</div>
+                <div class="operator-meta">{{ match.operator.rarity }}星养成材料收益速览</div>
               </div>
             </div>
             <div class="brand-mark">明日方舟一图流</div>
@@ -870,27 +818,19 @@ onBeforeUnmount(() => {
           <div class="overview-body">
             <div class="portrait-column">
               <img
-                v-if="portraitSource"
-                :key="portraitSource"
+                v-if="getPortraitSource(match.operator.charId)"
+                :key="getPortraitSource(match.operator.charId)"
                 class="operator-portrait"
-                :src="portraitSource"
-                :alt="`${matchedOperator.name}半身立绘`"
+                :src="getPortraitSource(match.operator.charId)"
+                :alt="`${match.operator.name}半身立绘`"
                 crossorigin="anonymous"
-                @load="handlePortraitLoad"
-                @error="handlePortraitLoadError"
+                @load="handlePortraitLoad(match.operator.charId)"
+                @error="handlePortraitLoadError(match.operator.charId)"
               >
               <div v-else class="portrait-placeholder">
                 <span>暂无立绘</span>
-                <label class="portrait-placeholder-upload">
-                  上传图片
-                  <input
-                    type="file"
-                    accept="image/png,image/webp,image/jpeg"
-                    @change="handlePortraitUpload"
-                  >
-                </label>
               </div>
-              <div class="portrait-name">{{ matchedOperator.name }}</div>
+              <div class="portrait-name">{{ match.operator.name }}</div>
             </div>
 
             <div class="table-capture-area">
@@ -912,7 +852,7 @@ onBeforeUnmount(() => {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr v-for="row in tableRows" :key="row.key">
+                  <tr v-for="row in match.rows" :key="row.key">
                     <td class="skill-icon-cell">
                       <img
                         v-if="row.key === 'elite2'"
@@ -966,7 +906,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-else class="empty-preview">
+        <div v-if="validMatches.length === 0" class="empty-preview">
           输入干员名称后生成表格
         </div>
       </div>
@@ -975,65 +915,50 @@ onBeforeUnmount(() => {
     <aside class="maker-panel control-panel">
       <div class="panel-header">
         <h2>控制区</h2>
+        <button type="button" class="theme-button" :disabled="isExportingTable" @click="imageTheme = imageTheme === 'dark' ? 'light' : 'dark'">
+          图片：{{ imageTheme === 'dark' ? '暗色' : '亮色' }}
+        </button>
       </div>
 
-      <div class="control-content">
+      <fieldset class="control-content" :disabled="isExportingTable">
         <label class="control-label" for="yield-operator-name">干员名称</label>
         <input
           id="yield-operator-name"
-          v-model.trim="operatorName"
+          v-model="operatorName"
           class="operator-input"
           type="text"
-          placeholder="输入干员名称"
-          @input="selectedOperatorId = ''"
+          placeholder="输入干员名称，多个用空格分隔"
         >
 
-        <div class="status-line" :class="{ warning: !matchedOperator }">
+        <div class="status-line" :class="{ warning: operatorMatches.some(match => match.error || !match.rows.length) || !validMatches.length }">
           {{ matchStatusText }}
         </div>
 
-        <div v-if="hasAmbiguousMatches" class="candidate-list">
-          <button
-            v-for="candidate in operatorCandidates.slice(0, 8)"
-            :key="candidate.charId"
-            type="button"
-            class="candidate-button"
-            :class="{ active: candidate.charId === matchedOperatorId }"
-            @click="selectCandidate(candidate.charId)"
-          >
-            {{ candidate.name }} · {{ candidate.rarity }}星
-          </button>
-        </div>
-
-        <div class="portrait-control-section">
+        <div v-for="(match, index) in validMatches" :key="index" class="portrait-control-section">
           <div class="portrait-control-header">
-            <span>干员立绘</span>
+            <span>{{ match.operator.name }}立绘</span>
             <button
-              v-if="manualPortraitUrl"
+              v-if="portraits[match.operator.charId]?.url"
               type="button"
               class="portrait-auto-button"
-              @click="removeManualPortrait"
+              @click="removeManualPortrait(match.operator.charId)"
             >
               恢复自动匹配
             </button>
           </div>
-          <label
-            class="portrait-upload-button"
-            :class="{ disabled: !matchedOperator }"
-          >
-            <span>{{ manualPortraitUrl ? '更换立绘' : '手动上传立绘' }}</span>
+          <label class="portrait-upload-button">
+            <span>{{ portraits[match.operator.charId]?.url ? '更换立绘' : '手动上传立绘' }}</span>
             <input
               type="file"
               accept="image/png,image/webp,image/jpeg"
-              :disabled="!matchedOperator"
-              @change="handlePortraitUpload"
+              @change="handlePortraitUpload($event, match.operator.charId)"
             >
           </label>
           <div
             class="portrait-status"
-            :class="{ warning: autoPortraitFailed && !manualPortraitUrl }"
+            :class="{ warning: portraits[match.operator.charId]?.failed }"
           >
-            {{ portraitStatusText }}
+            {{ portraitStatusText(match.operator.charId) }}
           </div>
         </div>
 
@@ -1128,7 +1053,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="screenshot-button"
-          :disabled="isExportingTable || !matchedOperator || tableRows.length === 0"
+          :disabled="isExportingTable || !validMatches.length || Object.values(portraits).some(portrait => portrait.loading)"
           @click="downloadTablePng"
         >
           {{ isExportingTable ? '截图中...' : '截图整图' }}
@@ -1142,19 +1067,24 @@ onBeforeUnmount(() => {
         >
           {{ itemValueLoading ? '读取中...' : '刷新材料价值' }}
         </button>
-      </div>
+        <label class="switch-row">
+          <input v-model="useDefaultItemValues" type="checkbox" :disabled="itemValueLoading" @change="refreshItemValues">
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+          <span>材料等效理智按一图流默认算法计算</span>
+        </label>
+      </fieldset>
     </aside>
   </div>
 </template>
 
 <style scoped>
 .yield-overview-maker {
-  --overview-card-width: 1035px;
-  --overview-table-width: 815px;
+  --overview-card-width: 1065px;
+  --overview-table-width: 845px;
   --overview-portrait-width: 220px;
   --overview-skill-icon-width: 70px;
   --overview-row-title-width: 150px;
-  --overview-material-width: 315px;
+  --overview-material-width: 345px;
   --overview-cost-width: 140px;
   --overview-rank-width: 140px;
   --overview-row-height: 96px;
@@ -1194,8 +1124,19 @@ onBeforeUnmount(() => {
   letter-spacing: 0;
 }
 
+.theme-button {
+  padding: 5px 10px;
+  border: 1px solid rgba(127, 183, 255, 0.46);
+  border-radius: 6px;
+  background: #1f5f99;
+  color: #fff;
+  cursor: pointer;
+}
+
 .preview-shell {
   display: flex;
+  flex-direction: column;
+  gap: 24px;
   min-height: calc(100vh - 164px);
   padding: 24px;
   align-items: flex-start;
@@ -1207,7 +1148,7 @@ onBeforeUnmount(() => {
 }
 
 .preview-card {
-  flex: 0 0 var(--overview-card-width);
+  flex: 0 0 auto;
   width: var(--overview-card-width);
   margin: 0 auto;
   overflow: hidden;
@@ -1272,15 +1213,16 @@ onBeforeUnmount(() => {
 
 .operator-portrait {
   position: absolute;
-  inset: 14px 4px 0;
+  left: 50%;
+  bottom: 0;
   display: block;
-  width: calc(100% - 8px);
-  height: calc(100% - 14px);
-  object-fit: contain;
-  object-position: center bottom;
+  width: auto;
+  height: auto;
+  max-width: calc(100% - 8px);
+  max-height: calc(100% - 14px);
   transform:
     translate(
-      var(--overview-portrait-offset-x),
+      calc(-50% + var(--overview-portrait-offset-x)),
       var(--overview-portrait-offset-y)
     )
     scale(var(--overview-portrait-scale));
@@ -1313,18 +1255,6 @@ onBeforeUnmount(() => {
   font-size: 16px;
 }
 
-.portrait-placeholder-upload {
-  padding: 7px 11px;
-  border: 1px solid rgba(127, 183, 255, 0.46);
-  border-radius: 6px;
-  background: rgba(31, 95, 153, 0.78);
-  color: #ffffff;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.portrait-placeholder-upload input,
 .portrait-upload-button input {
   position: absolute;
   width: 1px;
@@ -1422,8 +1352,8 @@ onBeforeUnmount(() => {
 .elite2-icon {
   display: block;
   width: 58px;
-  height: 58px;
-  object-fit: contain;
+  height: auto;
+  margin: 0 auto;
 }
 
 .row-title-cell {
@@ -1497,6 +1427,56 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 
+.image-theme-light {
+  color: #202832;
+  background: linear-gradient(145deg, #f6f8fa, #e4e9ee);
+  border-color: #c6d0da;
+}
+
+.image-theme-light .preview-header {
+  border-bottom-color: #c6d0da;
+}
+
+.image-theme-light .operator-meta,
+.image-theme-light .brand-mark,
+.image-theme-light .row-subtitle,
+.image-theme-light .no-t5-text {
+  color: #566574;
+}
+
+.image-theme-light .portrait-column {
+  border-right-color: #c6d0da;
+  background: repeating-linear-gradient(135deg, #e2e8ee 0 1px, #f1f4f7 1px 9px);
+}
+
+.image-theme-light .portrait-placeholder {
+  color: #566574;
+}
+
+.image-theme-light .table-capture-area {
+  background: linear-gradient(145deg, #f6f8fa, #e4e9ee);
+}
+
+.image-theme-light .overview-table th {
+  color: #202832;
+  background: #d6dfe7;
+}
+
+.image-theme-light .overview-table td {
+  border-top-color: #c6d0da;
+}
+
+.image-theme-light .row-title-cell,
+.image-theme-light .other-materials,
+.image-theme-light .number-cell {
+  color: #202832;
+}
+
+.image-theme-light .elite2-icon {
+  background: #586a79;
+  border-radius: 4px;
+}
+
 .empty-preview {
   display: flex;
   width: min(920px, 100%);
@@ -1518,7 +1498,10 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
+  margin: 0;
   padding: 18px;
+  border: 0;
 }
 
 .control-label {
@@ -1558,13 +1541,6 @@ onBeforeUnmount(() => {
   color: #ffe7a3;
 }
 
-.candidate-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.candidate-button,
 .refresh-button,
 .screenshot-button {
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -1573,15 +1549,6 @@ onBeforeUnmount(() => {
   color: #ffffff;
   cursor: pointer;
   font-size: 14px;
-}
-
-.candidate-button {
-  padding: 7px 10px;
-}
-
-.candidate-button.active {
-  border-color: #7fb7ff;
-  background: #1f5f99;
 }
 
 .portrait-control-section {
@@ -1632,11 +1599,6 @@ onBeforeUnmount(() => {
 
 .portrait-upload-button:hover {
   background: #256da9;
-}
-
-.portrait-upload-button.disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
 }
 
 .portrait-status {
