@@ -643,6 +643,7 @@ function createLayoutData(rooms) {
 
 function createStaffingData(rooms) {
   return {
+    rooms,
     staffedEliteCount: (rooms || []).filter(
       (room) =>
         String(room?.facility || "").trim() &&
@@ -1346,7 +1347,12 @@ function applyTradingSettlement({
           }
 
           const calculation = calculateRiicTradingRoom({
-            room,
+            room: {
+              ...room,
+              layer3OperatorBonusPercent: (room.efficiencyMetrics?.actual?.breakdown?.layer3OperatorBonuses || [])
+                .filter((bonus) => bonus.operatorId === "char_4152_morphs")
+                .reduce((total, bonus) => total + Number(bonus.bonusPercent || 0), 0),
+            },
             rosterById,
             tradingContext,
             durationHours,

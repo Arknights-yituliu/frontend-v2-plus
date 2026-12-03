@@ -225,6 +225,13 @@
       ]
     },
     {
+      "name": "莫菲丝",
+      "rates": [
+        { "percent": 20 },
+        { "elite": 2, "percent": 25 }
+      ]
+    },
+    {
       "name": "渡桥",
       "rates": [
         {

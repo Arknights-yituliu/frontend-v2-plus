@@ -300,9 +300,23 @@ function getCandidateFallbackOperators(
     );
   }
 
+  const irisWorking = new Set(activeOperatorIds).has("char_338_iris");
+  const fallbackOperators = [...operatorsById.values()].map((operator) => {
+    if (
+      operator.charId !== "char_4152_morphs" ||
+      !irisWorking ||
+      operator.layer3Bonus < 15
+    ) return operator;
+    return {
+      ...operator,
+      percent: operator.percent - 15,
+      effectivePercent: operator.effectivePercent - 15,
+      layer3Bonus: operator.layer3Bonus - 15,
+    };
+  });
   return applyRiicActiveRosterFallbackOperatorEffects({
     candidate,
-    fallbackOperators: [...operatorsById.values()],
+    fallbackOperators,
     ownedOperators,
     activeOperatorIds,
   }).sort(compareFallbackOperators);

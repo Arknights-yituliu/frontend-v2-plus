@@ -5206,6 +5206,7 @@ function distributeRiicSupportRoomPlacements(
   placements = [],
   roomCount = 0,
   slotCount = 0,
+  stations = [],
 ) {
   const rooms = Array.from(
     { length: Math.max(0, Number(roomCount) || 0) },
@@ -5232,12 +5233,19 @@ function distributeRiicSupportRoomPlacements(
     }
   };
 
+  for (const placement of placements.filter((item) => item?.stationLevel)) {
+    const index = rooms.findIndex((room, roomIndex) =>
+      Number(stations[roomIndex]?.stationLevel) === Number(placement.stationLevel) &&
+      room.length < normalizedSlotCount,
+    );
+    if (index >= 0) rooms[index].push(placement);
+  }
   fillRooms(
-    placements.filter((placement) => placement?.roomOrder !== "last"),
+    placements.filter((placement) => !placement?.stationLevel && placement?.roomOrder !== "last"),
     rooms.map((_, index) => index),
   );
   fillRooms(
-    placements.filter((placement) => placement?.roomOrder === "last"),
+    placements.filter((placement) => !placement?.stationLevel && placement?.roomOrder === "last"),
     rooms.map((_, index) => rooms.length - 1 - index),
   );
 
@@ -5264,6 +5272,7 @@ const schedulePreviewStaticRooms = computed(() => {
               placements?.[group.facility] || [],
               group.count,
               expectedSlots,
+              group.stations,
             )[index] || [],
           ]),
         );

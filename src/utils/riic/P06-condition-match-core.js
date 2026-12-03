@@ -128,6 +128,27 @@ function getLayoutFacilities(layoutData) {
     });
 }
 
+function getRequiredDormitorySupportRoom(rule, staffingData) {
+  const supportId = resolveRuleOperatorId(
+    (rule.effects || []).find((effect) => effect.roomType === "dormitory"),
+  );
+  return (staffingData?.rooms || []).find((room) =>
+    room.facility === "dormitory" && Number(room.stationLevel) > 0 &&
+    (room.operators || []).some((operator) => operator.charId === supportId),
+  );
+}
+
+function matchesRequiredDormitory(rule, layoutData, staffingData) {
+  const level = Number(rule?.requiredDormitoryLevel);
+  if (!level) return true;
+  if (Array.isArray(staffingData?.rooms)) {
+    return Boolean(getRequiredDormitorySupportRoom(rule, staffingData));
+  }
+  return getLayoutFacilities(layoutData).some((facility) =>
+    facility.facilityType === "dormitory" && facility.stationLevel === level,
+  );
+}
+
 function inspectFacilityRequirement(
   requirement,
   layoutData,
@@ -466,9 +487,19 @@ export function getRiicLayer3RuleConditionChecks({
       staffingData,
     );
 
+    const dormitoryMatched = matchesRequiredDormitory(rule, layoutData, staffingData);
+    if (rule?.requiredDormitoryLevel) {
+      const condition = inspectFacilityRequirement({
+        facilityType: "dormitory",
+        stationLevel: Number(rule.requiredDormitoryLevel),
+        count: 1,
+      }, layoutData, staffingData);
+      conditions.facilityConditions.push({ ...condition, matched: dormitoryMatched });
+    }
+
     return {
       id: String(rule?.id || `rule-${index + 1}`),
-      matched: conditions.matched,
+      matched: conditions.matched && dormitoryMatched,
       operatorConditions: conditions.operatorConditions,
       facilityConditions: conditions.facilityConditions,
       facilityComparison: conditions.facilityComparison,
@@ -486,6 +517,7 @@ export function getRiicLayer3SupportRoomPlacements({
   roomAssignments,
   ownedOperators,
   claimedOperatorIds,
+  claimedSupportOperatorIds = [],
   layoutData,
   staffingData,
   idleFillOperators = [],
@@ -501,10 +533,12 @@ export function getRiicLayer3SupportRoomPlacements({
       .filter(Boolean),
   );
   const placementsByRoomType = new Map();
+  const claimedSupportIds = new Set(claimedSupportOperatorIds);
   const unclaimedFillRequestsByRoomType = new Map();
 
   for (const rule of RIIC_LAYER3_RULES.rules || []) {
     if (
+      !matchesRequiredDormitory(rule, layoutData, staffingData) ||
       !matchesConditions(
         rule?.conditions,
         rosterById,
@@ -548,6 +582,7 @@ export function getRiicLayer3SupportRoomPlacements({
         !roomType ||
         !operatorId ||
         !Number.isFinite(priority) ||
+        (rule?.requiredDormitoryLevel && claimedSupportIds.has(operatorId)) ||
         claimedIds.has(operatorId)
       ) {
         continue;
@@ -560,6 +595,9 @@ export function getRiicLayer3SupportRoomPlacements({
         name: String(effect?.operatorName || "").trim(),
         sourceRuleId: String(rule?.id || "").trim(),
         priority: Math.max(Number(current?.priority || -Infinity), priority),
+        ...(effect?.stationLevel || current?.stationLevel
+          ? { stationLevel: Number(effect?.stationLevel || current.stationLevel) }
+          : {}),
         roomOrder:
           String(effect?.roomOrder || "").trim() === "last" ? "last" : "",
       });
@@ -626,6 +664,7 @@ export function getRiicReservedDormitorySupportOperatorIds({
   selectedEntries = [],
   ownedOperators = [],
   layoutData,
+  claimedOperatorIds = [],
   dormitoryCapacity = (layoutData?.facilities || []).filter(
     (facility) => facility?.facilityType === "dormitory",
   ).length,
@@ -638,6 +677,7 @@ export function getRiicReservedDormitorySupportOperatorIds({
     })),
     ownedOperators,
     layoutData,
+    claimedSupportOperatorIds: claimedOperatorIds,
   });
   return (placements.dormitory || []).map((operator) => operator.charId);
 }
@@ -711,6 +751,7 @@ export function getRiicLayer3OperatorLocalBonus({
   const bonusesByEffect = new Map();
   for (const rule of relevantRules) {
     if (
+      !matchesRequiredDormitory(rule, layoutData, staffingData) ||
       !matchesConditions(
         rule?.conditions,
         rosterById,
@@ -728,7 +769,12 @@ export function getRiicLayer3OperatorLocalBonus({
     }
 
     for (const effect of rule?.effects || []) {
-      const bonusPercent = resolveEffectBonusPercent(effect, layoutData);
+      const dormitoryLevel = Array.isArray(staffingData?.rooms) && rule?.requiredDormitoryLevel
+        ? Number(getRequiredDormitorySupportRoom(rule, staffingData)?.stationLevel || 0)
+        : null;
+      const bonusPercent = dormitoryLevel !== null && effect?.bonusPercentPerSupportDormitoryLevel
+        ? dormitoryLevel * Number(effect.bonusPercentPerSupportDormitoryLevel)
+        : resolveEffectBonusPercent(effect, layoutData);
       const effectProduct = String(effect?.product || "").trim();
       if (
         bonusPercent === null ||

@@ -191,6 +191,13 @@
       ]
     },
     {
+      "name": "初旬",
+      "rates": [
+        { "percent": 30 },
+        { "elite": 2, "percent": 45 }
+      ]
+    },
+    {
       "name": "酸糖",
       "rates": [
         {

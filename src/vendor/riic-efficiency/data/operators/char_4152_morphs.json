@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 2,
+  "id": "char_4152_morphs",
+  "name": "莫菲丝",
+  "rarity": 6,
+  "chains": [
+    {
+      "slot": 1,
+      "room": "trading",
+      "stages": [
+        {
+          "unlock": {
+            "type": "elite",
+            "value": 0
+          },
+          "name": "去吧！卡尔顿",
+          "effects": [
+            {
+              "target": "trading",
+              "stat": "tradeSpd",
+              "value": 20
+            }
+          ]
+        },
+        {
+          "unlock": {
+            "type": "elite",
+            "value": 2
+          },
+          "name": "去吧！卡尔顿们",
+          "effects": [
+            {
+              "target": "trading",
+              "stat": "tradeSpd",
+              "per": {
+                "per": 1,
+                "value": 3,
+                "source": "basePoint",
+                "term": "cc.bd_a1_a2"
+              }
+            },
+            {
+              "target": "trading",
+              "stat": "tradeSpd",
+              "value": 25
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

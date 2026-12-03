@@ -44,27 +44,27 @@
     ]
   },
   "summary": {
-    "inputRecordCount": 921,
-    "scopedSkillCount": 555,
-    "includedSourceSkillCount": 304,
-    "directRuleCount": 298,
-    "baseOnlyRuleCount": 71,
+    "inputRecordCount": 925,
+    "scopedSkillCount": 559,
+    "includedSourceSkillCount": 308,
+    "directRuleCount": 302,
+    "baseOnlyRuleCount": 73,
     "sameRoomRuleCount": 9,
     "excludedSkillCount": 251,
     "byRoomType": {
       "control": 11,
       "meeting": 47,
       "power": 40,
-      "trading": 67,
-      "hire": 44,
+      "trading": 69,
+      "hire": 46,
       "manufacture": 89
     },
     "byRoomProduct": {
       "control:all": 11,
       "meeting:all": 47,
       "power:all": 40,
-      "trading:all": 67,
-      "hire:all": 44,
+      "trading:all": 69,
+      "hire:all": 46,
       "manufacture:all": 56,
       "manufacture:experience": 17,
       "manufacture:gold": 8,
@@ -78,7 +78,7 @@
       "power:all:10": 19,
       "trading:all:30": 21,
       "power:all:20": 8,
-      "trading:all:20": 16,
+      "trading:all:20": 17,
       "trading:all:35": 4,
       "hire:all:40": 6,
       "manufacture:all:30": 4,
@@ -92,15 +92,15 @@
       "hire:all:35": 6,
       "manufacture:all:25": 19,
       "control:hire:all:10": 1,
-      "hire:all:30": 11,
+      "hire:all:30": 12,
       "meeting:all:10": 23,
       "power:all:15": 11,
-      "trading:all:25": 10,
+      "trading:all:25": 11,
       "manufacture:orundum:35": 5,
       "manufacture:all:10": 4,
       "manufacture:all:23.75": 2,
       "manufacture:all:22.5": 2,
-      "hire:all:45": 6,
+      "hire:all:45": 7,
       "manufacture:all:-5": 2,
       "trading:all:15": 5,
       "manufacture:gold:35": 1,
@@ -195,6 +195,58 @@
     }
   ],
   "skillStates": [
+    {
+      "id": "char_4152_morphs|trading|去吧！卡尔顿|0|1",
+      "charId": "char_4152_morphs",
+      "roomType": "trading",
+      "unlock": {
+        "phase": 0,
+        "level": 1
+      },
+      "activation": {
+        "mode": "replace",
+        "group": "char_4152_morphs|0"
+      }
+    },
+    {
+      "id": "char_4152_morphs|trading|去吧！卡尔顿们|2|1",
+      "charId": "char_4152_morphs",
+      "roomType": "trading",
+      "unlock": {
+        "phase": 2,
+        "level": 1
+      },
+      "activation": {
+        "mode": "replace",
+        "group": "char_4152_morphs|0"
+      }
+    },
+    {
+      "id": "char_4241_renatu|hire|社会化训练·α|0|1",
+      "charId": "char_4241_renatu",
+      "roomType": "hire",
+      "unlock": {
+        "phase": 0,
+        "level": 1
+      },
+      "activation": {
+        "mode": "replace",
+        "group": "char_4241_renatu|0"
+      }
+    },
+    {
+      "id": "char_4241_renatu|hire|社会化训练·β|2|1",
+      "charId": "char_4241_renatu",
+      "roomType": "hire",
+      "unlock": {
+        "phase": 2,
+        "level": 1
+      },
+      "activation": {
+        "mode": "replace",
+        "group": "char_4241_renatu|0"
+      }
+    },
     {
       "id": "char_002_amiya|control|合作协议|0|1",
       "charId": "char_002_amiya",
@@ -7413,6 +7465,114 @@
   ],
   "rules": [
     {
+      "id": "char_4152_morphs|trading|去吧！卡尔顿|0|1",
+      "sourceSkillId": "char_4152_morphs|trading|去吧！卡尔顿|0|1",
+      "charId": "char_4152_morphs",
+      "name": "莫菲丝",
+      "buffName": "去吧！卡尔顿",
+      "roomType": "trading",
+      "unlock": {
+        "phase": 0,
+        "level": 1
+      },
+      "activation": {
+        "mode": "replace",
+        "group": "char_4152_morphs|0"
+      },
+      "effect": {
+        "metric": "orderEfficiency",
+        "percent": 20,
+        "product": "all",
+        "coverage": "complete"
+      },
+      "poolKey": "trading:all:20",
+      "confidence": "high",
+      "ignoredMechanics": [],
+      "rawDescription": "进驻贸易站时，订单获取效率+20%"
+    },
+    {
+      "id": "char_4152_morphs|trading|去吧！卡尔顿们|2|1",
+      "sourceSkillId": "char_4152_morphs|trading|去吧！卡尔顿们|2|1",
+      "charId": "char_4152_morphs",
+      "name": "莫菲丝",
+      "buffName": "去吧！卡尔顿们",
+      "roomType": "trading",
+      "unlock": {
+        "phase": 2,
+        "level": 1
+      },
+      "activation": {
+        "mode": "replace",
+        "group": "char_4152_morphs|0"
+      },
+      "effect": {
+        "metric": "orderEfficiency",
+        "percent": 25,
+        "product": "all",
+        "coverage": "complete"
+      },
+      "poolKey": "trading:all:25",
+      "confidence": "high",
+      "ignoredMechanics": [],
+      "rawDescription": "进驻贸易站时，订单获取效率+25%，同时每有1层梦境，则订单获取效率额外+3%"
+    },
+    {
+      "id": "char_4241_renatu|hire|社会化训练·α|0|1",
+      "sourceSkillId": "char_4241_renatu|hire|社会化训练·α|0|1",
+      "charId": "char_4241_renatu",
+      "name": "初旬",
+      "buffName": "社会化训练·α",
+      "roomType": "hire",
+      "unlock": {
+        "phase": 0,
+        "level": 1
+      },
+      "activation": {
+        "mode": "replace",
+        "group": "char_4241_renatu|0"
+      },
+      "effect": {
+        "metric": "contactSpeed",
+        "percent": 30,
+        "product": "all",
+        "coverage": "baseOnly"
+      },
+      "poolKey": "hire:all:30",
+      "confidence": "high",
+      "ignoredMechanics": [
+        "morale"
+      ],
+      "rawDescription": "进驻人力办公室时，人脉资源的联络速度+30%，心情每小时消耗+1"
+    },
+    {
+      "id": "char_4241_renatu|hire|社会化训练·β|2|1",
+      "sourceSkillId": "char_4241_renatu|hire|社会化训练·β|2|1",
+      "charId": "char_4241_renatu",
+      "name": "初旬",
+      "buffName": "社会化训练·β",
+      "roomType": "hire",
+      "unlock": {
+        "phase": 2,
+        "level": 1
+      },
+      "activation": {
+        "mode": "replace",
+        "group": "char_4241_renatu|0"
+      },
+      "effect": {
+        "metric": "contactSpeed",
+        "percent": 45,
+        "product": "all",
+        "coverage": "baseOnly"
+      },
+      "poolKey": "hire:all:45",
+      "confidence": "high",
+      "ignoredMechanics": [
+        "morale"
+      ],
+      "rawDescription": "进驻人力办公室时，人脉资源的联络速度+45%，心情每小时消耗+1"
+    },
+    {
       "id": "char_002_amiya|control|合作协议|0|1",
       "sourceSkillId": "char_002_amiya|control|合作协议|0|1",
       "charId": "char_002_amiya",
@@ -9231,7 +9391,7 @@
       "ignoredMechanics": [
         "storageCapacity"
       ],
-      "rawDescription": "进驻制造站时，生产力-5%，仓库容量上限+16"
+      "rawDescription": "进驻制造站时，生产力-5%，仓库容量上限+16，心情每小时消耗-0.15"
     },
     {
       "id": "char_163_hpsts|manufacture|工匠精神·β|2|1|direct-production",
@@ -9259,7 +9419,7 @@
       "ignoredMechanics": [
         "storageCapacity"
       ],
-      "rawDescription": "进驻制造站时，生产力-5%，仓库容量上限+19"
+      "rawDescription": "进驻制造站时，生产力-5%，仓库容量上限+19，心情每小时消耗-0.25"
     },
     {
       "id": "char_164_nightm|hire|心理学|2|1",
@@ -11310,7 +11470,7 @@
       "ignoredMechanics": [
         "storageCapacity"
       ],
-      "rawDescription": "进驻制造站时，生产力-20%，仓库容量上限+17"
+      "rawDescription": "进驻制造站时，生产力-20%，仓库容量上限+17，心情每小时消耗-0.25"
     },
     {
       "id": "char_376_therex|power|备用能源|0|1",
@@ -14118,7 +14278,7 @@
       "poolKey": "power:all:15",
       "confidence": "high",
       "ignoredMechanics": [],
-      "rawDescription": "进驻发电站时，无人机每小时充能速度+15%，如果结城理进驻在制造站，则无人机充能速度额外+5%"
+      "rawDescription": "进驻发电站时，无人机充能速度+15%，如果结城理进驻在制造站，则无人机充能速度额外+5%"
     },
     {
       "id": "char_4219_yukari|hire|独立调查|0|1",
