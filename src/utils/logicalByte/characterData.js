@@ -3,6 +3,11 @@ const CHARACTER_DATA_UPDATED_AT_STORAGE_KEY = 'logicalByte_data_lastLoadTime'
 const CHARACTER_DATA_STORAGE_VERSION = 2
 const CHARACTER_DATA_UPDATED_EVENT = 'logicalByte-character-data-updated'
 
+// 仅在集成战略中使用的干员，不参与常规养成材料排名。
+export function isExcludedFromRanking(charId) {
+  return charId === 'char_4230_mcnist' || charId === 'char_4195_radian'
+}
+
 function getLocalStorage() {
   return typeof window === 'undefined' ? null : window.localStorage
 }
@@ -134,6 +139,19 @@ export function saveLogicalByteCharacterData(data) {
     detail: { savedAt },
   }))
   return savedAt
+}
+
+export function clearLogicalByteCharacterData() {
+  const storage = getLocalStorage()
+  if (!storage) {
+    throw new Error('localStorage is unavailable')
+  }
+
+  storage.removeItem(CHARACTER_DATA_STORAGE_KEY)
+  storage.removeItem(CHARACTER_DATA_UPDATED_AT_STORAGE_KEY)
+  window.dispatchEvent(new CustomEvent(CHARACTER_DATA_UPDATED_EVENT, {
+    detail: { savedAt: '' },
+  }))
 }
 
 export function subscribeLogicalByteCharacterData(callback) {
