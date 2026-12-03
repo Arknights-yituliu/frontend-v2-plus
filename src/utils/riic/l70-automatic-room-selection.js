@@ -365,8 +365,22 @@ function getAutomaticRoomTeamOptions({
   const fallbackPlans = fallbackPlanResult.plans;
 
   return fallbackPlans.flatMap((fallbackPlan) => {
-    const fallbackOperators =
+    const assignedFallbackOperators =
       fallbackPlan.assignmentsBySelectionKey?.[selectionKey] || [];
+    const irisWorking = [
+      ...coreOperatorIds,
+      ...assignedFallbackOperators.map((operator) => operator.charId),
+    ].includes("char_338_iris");
+    const fallbackOperators = assignedFallbackOperators.map((operator) =>
+      irisWorking && operator.charId === "char_4152_morphs" && operator.layer3Bonus >= 15
+        ? {
+            ...operator,
+            percent: operator.percent - 15,
+            effectivePercent: operator.effectivePercent - 15,
+            layer3Bonus: operator.layer3Bonus - 15,
+          }
+        : operator,
+    );
     const materializedCandidate = materializeRiicRoomTeamCandidate(
       candidate,
       fallbackOperators,
@@ -693,15 +707,15 @@ export function buildRiicAutomaticRoomGroupSelections({
     idleFillOperators,
   });
   const dormitoryReservationCache = new Map();
-  const getDormitoryReservations = (entries) => {
+  const getDormitoryReservations = (entries, activeIds = []) => {
     const key = JSON.stringify(entries.flatMap((entry) =>
       (entry.candidate?.operatorIds || []).map((operatorId) =>
         `${entry.scope?.roomType || ""}:${operatorId}`,
       ),
-    ).sort());
+    ).sort()) + JSON.stringify([...activeIds].sort());
     if (!dormitoryReservationCache.has(key)) {
       dormitoryReservationCache.set(key, getRiicReservedDormitorySupportOperatorIds({
-        selectedEntries: entries, ownedOperators, layoutData,
+        selectedEntries: entries, ownedOperators, layoutData, claimedOperatorIds: activeIds,
       }));
     }
     return dormitoryReservationCache.get(key);
@@ -785,12 +799,36 @@ export function buildRiicAutomaticRoomGroupSelections({
             ? [...normalizedControlCenterOperatorIds]
             : [],
       });
+      // 支援必须覆盖整个贸易班次；爱丽丝在其中任一状态工作时都不能按完整加成估算。
+      if (
+        cohort.facility === "trading" &&
+        !activeOperatorIds.includes("char_338_iris") &&
+        targetStateIndexes.some((stateIndex) =>
+          getRiicActiveOperatorIdsForStateIndexes({
+            selectedEntries: priorSelectedEntries,
+            stateIndexes: [stateIndex],
+            baseActiveOperatorIdsByStateIndex:
+              controlCenterActiveOperatorIdsByStateIndex,
+          }).includes("char_338_iris"),
+        )
+      ) {
+        activeOperatorIds.push("char_338_iris");
+      }
 
       const candidates = cohort.candidates || [];
       const hasDormitory = (layoutData?.facilities || []).some(
         (facility) => facility?.facilityType === "dormitory",
       );
-      const priorFallbackIds = (plan?.selections || []).flatMap((selection) =>
+      const overlappingSelections = (plan?.selections || []).filter((selection, index) => {
+        const entry = priorSelectedEntries[index];
+        const stateIndexes = getRiicFiammettaTeamStateIndexes(entry.cohort, entry.teamIndex);
+        return targetStateIndexes.length === 0 || stateIndexes.length === 0 ||
+          targetStateIndexes.some((stateIndex) => stateIndexes.includes(stateIndex));
+      });
+      const overlappingEntries = priorSelectedEntries.filter((_, index) =>
+        overlappingSelections.includes(plan.selections[index]),
+      );
+      const priorFallbackIds = overlappingSelections.flatMap((selection) =>
         (selection?.option?.materializedCandidate?.fallback?.operators || [])
           .map((operator) => operator.charId),
       );
@@ -798,7 +836,7 @@ export function buildRiicAutomaticRoomGroupSelections({
         .flatMap((candidate, candidateIndex) => {
           const candidateEntry = { scope: { roomType: cohort.facility }, candidate };
           const reservedDormitoryOperatorIds = hasDormitory
-            ? getDormitoryReservations([...priorSelectedEntries, candidateEntry])
+            ? getDormitoryReservations([...overlappingEntries, candidateEntry], activeOperatorIds)
             : [];
           if (priorFallbackIds.some((operatorId) => reservedDormitoryOperatorIds.includes(operatorId))) {
             return [];
@@ -888,9 +926,12 @@ export function buildRiicAutomaticRoomGroupSelections({
               candidate?.name || candidate?.key || "",
           });
           return hasDormitory ? options.filter((option) => {
+            const optionIds = option.materializedCandidate?.operatorIds || [];
             const reservedIds = getDormitoryReservations([
-              ...priorSelectedEntries, { ...candidateEntry, candidate: option.materializedCandidate },
-            ]);
+              ...overlappingEntries, { ...candidateEntry, candidate: option.materializedCandidate },
+            ], optionIds.includes("char_338_iris")
+              ? [...activeOperatorIds, "char_338_iris"]
+              : activeOperatorIds);
             return ![...priorFallbackIds, ...(option.materializedCandidate?.fallback?.operators || []).map((operator) => operator.charId)]
               .some((operatorId) => reservedIds.includes(operatorId));
           }) : options;

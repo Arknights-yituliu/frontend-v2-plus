@@ -1,4 +1,22 @@
 {
+  "char_4241_renatu": {
+    "updateTime": "2026/12/02 12:00:00",
+    "obtainApproach": "常驻干员",
+    "name": "初旬",
+    "obtainApproaches": ["活动赠送"]
+  },
+  "char_4240_roland": {
+    "updateTime": "2026/12/02 12:00:00",
+    "obtainApproach": "常驻干员",
+    "name": "罗兰",
+    "obtainApproaches": ["标准寻访","常驻干员"]
+  },
+  "char_4152_morphs": {
+    "updateTime": "2026/12/02 12:00:00",
+    "obtainApproach": "常驻干员",
+    "name": "莫菲丝",
+    "obtainApproaches": ["标准寻访","常驻干员"]
+  },
   "char_4170_hdbell": {
     "updateTime": "2026/11/01 12:00:00",
     "obtainApproach": "常驻干员",

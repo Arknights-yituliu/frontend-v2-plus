@@ -1,7 +1,7 @@
 import RIIC_OPERATOR_TAG_DATA from "../../static/json/build/riic_operator_tags.json" with {
   type: "json",
 };
-import RIIC_OPERATOR_TABLE from "../../static/json/operator/character_table_simple.v2.json" with {
+import RIIC_OPERATOR_TABLE from "../../../public/json/operator/character_table_simple.v2.json" with {
   type: "json",
 };
 import RIIC_SKILL_TAG_DATA from "../../static/json/build/riic_skill_tags.json" with {

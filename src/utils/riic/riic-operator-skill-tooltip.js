@@ -1,5 +1,5 @@
 import BUILDING_TABLE from "../../static/json/build/building_table.json";
-import OPERATOR_TABLE from "../../static/json/operator/character_table_simple.v2.json";
+import OPERATOR_TABLE from "../../../public/json/operator/character_table_simple.v2.json";
 import PROFESSION_DICT from "../../static/json/operator/profession_dict.json";
 import { getRiicOperatorProfile } from "/src/utils/riicOperatorIdentity.js";
 

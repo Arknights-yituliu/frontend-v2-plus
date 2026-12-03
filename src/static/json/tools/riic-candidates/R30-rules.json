@@ -736,6 +736,22 @@
       ]
     },
     {
+      "id": "莫菲丝E2+爱丽丝E0-贸易+15-满级宿舍优先",
+      "conditions": {
+        "operators": [
+          { "eliteAtLeast": 2, "operatorName": "莫菲丝" },
+          { "eliteAtLeast": 0, "operatorName": "爱丽丝" }
+        ],
+        "facilities": []
+      },
+      "requiredDormitoryLevel": 5,
+      "activation": { "roomType": "trading", "operatorName": "莫菲丝" },
+      "effects": [
+        { "roomType": "trading", "bonusPercent": 15, "bonusPercentPerSupportDormitoryLevel": 3, "operatorName": "莫菲丝" },
+        { "roomType": "dormitory", "roomPriority": 20, "operatorName": "爱丽丝", "stationLevel": 5 }
+      ]
+    },
+    {
       "id": "圣聆初雪E2+凛御银灰E0-中枢优先+20",
       "conditions": {
         "operators": [

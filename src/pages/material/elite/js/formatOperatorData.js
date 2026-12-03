@@ -105,7 +105,7 @@ export const createOperatorData = (charId, charInfo) => {
     eliteItems = operatorMap.get('char_002_amiya')?.elite || []
   }
   // 手动添加精英化所需的龙门币数量
-  const filteredElite = eliteItems.filter(obj => Object.keys(obj).length !== 0)
+  const filteredElite = eliteItems.filter(obj => Object.keys(obj).length !== 0).map(obj => ({ ...obj }))
   // 精英化材料数据里面没有龙门币数据, 添加精英化时消耗的龙门币数量
   // 因为目前只有4,5,6星干员精二券(也只有4,5,6星干员能精二), 所以仅对4,5,6星干员添加龙门币数量
 

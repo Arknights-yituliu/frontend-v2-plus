@@ -83,7 +83,7 @@ async function getItemInfoList(stageConfig, maxIteration = 50, tolerance = 0.000
    * 物品信息列表，包含物品id、名称、价值、稀有度、权重等信息
    * @type {Array<ItemInfo>}
    */
-  const itemInfoList = ITEM_INFO.filter((e) => e.groupId < 100);
+  const itemInfoList = ITEM_INFO.filter((e) => e.groupId < 100).map((e) => ({ ...e }));
 
   /**
    * 加工产出副产品时，各种物品作为副产品的概率

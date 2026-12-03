@@ -10,7 +10,7 @@
  */
 
 import skinTableRaw from '/src/static/json/operator/skin_table_simple.json'
-import operatorTableRaw from '/src/static/json/operator/character_table_simple.v2.json'
+import operatorTableRaw from '../../public/json/operator/character_table_simple.v2.json'
 import PROFESSION_DICT from '/src/static/json/operator/profession_dict.json'
 
 /* ---------------- 常量 ---------------- */

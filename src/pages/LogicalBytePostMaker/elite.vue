@@ -10,7 +10,7 @@
       </div>
       <div class="canvas-area">
         <!-- 图片预览区域 -->
-        <div ref="imagePreviewRef" class="image-preview">
+        <div ref="imagePreviewRef" class="image-preview" :class="{ 'image-theme-dark': darkImageTheme }">
           <!-- 表头 -->
           <div class="image-section header-section">
             <div v-if="headerImageUrl" class="image-container">
@@ -27,7 +27,7 @@
               内容区域（请在右侧配置槽位）
             </div>
             <div v-else class="tables-container">
-              <div v-for="(slot, index) in slots" :key="index">
+              <div v-for="(slot, index) in slots" :key="slot.id">
                 <div v-if="slot && slot.show" class="data-table">
                   <div class="table-content">
                     <!-- 左侧头像 -->
@@ -49,7 +49,7 @@
                             <th class="header-cell">精二</th>
                             <th class="header-cell">一技能专三</th>
                             <th class="header-cell">二技能专三</th>
-                            <th class="header-cell">三技能专三</th>
+                            <th class="header-cell">{{ String(slot.data?.[0]?.[3] ?? '').trim() || String(slot.data?.[1]?.[3] ?? '').trim() ? '三技能专三' : '' }}</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -58,14 +58,14 @@
                             <td class="data-cell">{{ slot.data?.[0]?.[0] || '' }}</td>
                             <td class="data-cell">{{ slot.data?.[0]?.[1] || '' }}</td>
                             <td class="data-cell">{{ slot.data?.[0]?.[2] || '' }}</td>
-                            <td class="data-cell">{{ slot.data?.[0]?.[3] || '' }}</td>
+                            <td class="data-cell">{{ slot.data?.[0]?.[3] ?? '' }}</td>
                           </tr>
                           <tr>
                             <td class="data-cell row-header">同星级排名</td>
                             <td class="data-cell">{{ slot.data?.[1]?.[0] || '' }}</td>
                             <td class="data-cell">{{ slot.data?.[1]?.[1] || '' }}</td>
                             <td class="data-cell">{{ slot.data?.[1]?.[2] || '' }}</td>
-                            <td class="data-cell">{{ slot.data?.[1]?.[3] || '' }}</td>
+                            <td class="data-cell">{{ slot.data?.[1]?.[3] ?? '' }}</td>
                           </tr>
                         </tbody>
                       </table>
@@ -108,6 +108,14 @@
       <div class="panel-header">
         <h2>输入区</h2>
         <div class="panel-actions">
+          <button
+            type="button"
+            class="theme-preview-btn"
+            :disabled="isExportingPreview"
+            :aria-pressed="darkImageTheme"
+            title="切换图片主题"
+            @click="darkImageTheme = !darkImageTheme"
+          >图片：{{ darkImageTheme ? '暗色' : '亮色' }}</button>
           <button
             class="download-preview-btn"
             :disabled="isExportingPreview"
@@ -173,6 +181,14 @@
               <li>上传后在输入框输入角色名即可显示对应的字段名</li>
             </ol>
           </div>
+          <button type="button" class="json-upload-btn clear-character-data-btn" :disabled="jsonLoading" @click="clearCharacterData">清除本地角色数据</button>
+          <div class="json-module-header material-value-header">
+            <h3>材料理智</h3>
+          </div>
+          <label class="calculation-toggle">
+            <input v-model="useDefaultItemValues" type="checkbox" :disabled="itemValueLoading" @change="refreshItemValues" />
+            <span>材料等效理智使用一图流默认算法</span>
+          </label>
         </div>
 
         <!-- 表头图片输入 -->
@@ -210,15 +226,26 @@
 
         <!-- 槽位配置 -->
         <div class="input-group">
-          <label class="input-label">数据表格（5个固定槽位）</label>
-          <label class="calculation-toggle">
-            <input v-model="showCalculationDetails" type="checkbox" />
-            <span>显示计算过程</span>
-          </label>
+          <label class="input-label">数据表格</label>
+          <div class="slot-controls">
+            <label class="calculation-toggle">
+              <input v-model="showCalculationDetails" type="checkbox" />
+              <span>显示计算过程</span>
+            </label>
+            <div class="slot-actions">
+              <button
+                type="button"
+                class="match-data-btn slot-match-data-btn"
+                :disabled="itemValueLoading || !slots.some((slot, index) => canMatchSlotData(slot, index))"
+                @click="matchAllSlots"
+              >一键匹配数据</button>
+              <button type="button" class="json-upload-btn slot-match-data-btn" @click="addSlot">添加槽位</button>
+            </div>
+          </div>
 
-          <!-- 5个槽位配置 -->
+          <!-- 槽位配置 -->
           <div class="slots-container">
-            <div v-for="(slot, index) in slots" :key="index">
+            <div v-for="(slot, index) in slots" :key="slot.id">
               <div v-if="slot" class="slot-config">
                 <div class="slot-header">
                   <span class="slot-number">槽位 {{ index + 1 }}</span>
@@ -227,11 +254,12 @@
                   <button
                     type="button"
                     class="match-data-btn slot-match-data-btn"
-                    :disabled="!canMatchSlotData(slot, index)"
+                    :disabled="itemValueLoading || !canMatchSlotData(slot, index)"
                     @click="matchSlotData(index)"
                   >
                     匹配数据
                   </button>
+                  <button type="button" class="clear-all-btn slot-match-data-btn" @click="slots.splice(index, 1)">删除槽位</button>
                 </div>
 
                 <div v-if="slot.show" class="slot-content">
@@ -271,18 +299,18 @@
                   <!-- 头像 -->
                   <div class="form-section">
                     <label class="form-label">头像图片</label>
-                    <div class="avatar-paste-area" @click="triggerSlotAvatarFileInput(index)" tabindex="0">
+                    <div class="avatar-paste-area" @click="triggerSlotAvatarFileInput(slot.id)" tabindex="0">
                       <div v-if="slot.avatar" class="avatar-preview">
                         <img :src="slot.avatar" alt="头像预览" />
-                        <button @click.stop="clearSlotAvatar(index)" class="clear-avatar-btn">×</button>
+                        <button @click.stop="clearSlotAvatar(slot)" class="clear-avatar-btn">×</button>
                       </div>
                       <div v-else class="paste-hint-small">
                         <span>📷</span>
                         <span>点击或粘贴图片</span>
                       </div>
                     </div>
-                    <input :ref="el => setSlotAvatarFileInputRef(el, index)" type="file" accept="image/*"
-                      @change="handleSlotAvatarFileSelect($event, index)" style="display: none" />
+                    <input :ref="el => setSlotAvatarFileInputRef(el, slot.id)" type="file" accept="image/*"
+                      @change="handleSlotAvatarFileSelect($event, slot)" style="display: none" />
                   </div>
 
                   <!-- 数据输入 -->
@@ -357,10 +385,13 @@ import { ElMessage } from 'element-plus'
 import LogicalByteToolNav from '/src/components/logicalByte/LogicalByteToolNav.vue'
 import {operatorTableV2} from '/src/utils/gameData.js'
 import fallbackItemInfo from '/src/static/json/material/item_info.json'
-import itemCache from '/src/plugins/indexedDB/itemCache.js'
-import { getStageConfig } from '/src/utils/user/userConfig.js'
+import { dateFormat } from '/src/utils/dateUtil.js'
+import { getItemInfoList } from '/src/utils/item/itemValue.js'
+import { defaultConfig, getStageConfig } from '/src/utils/user/userConfig.js'
 import {
+  clearLogicalByteCharacterData,
   loadLogicalByteCharacterData,
+  isExcludedFromRanking,
   normalizeLogicalByteCharacterData,
   saveLogicalByteCharacterData,
   subscribeLogicalByteCharacterData,
@@ -370,22 +401,18 @@ const STORAGE_KEY = 'logicalByte_elite_settings_v1'
 const LEGACY_STORAGE_KEY = 'logicalByte_data'
 const LEGACY_MIGRATED_STORAGE_KEY = `${STORAGE_KEY}_legacy_migrated`
 
-const ELITE_LMD_COST_BY_RARITY = {
-  3: [10000],
-  4: [15000, 60000],
-  5: [20000, 120000],
-  6: [30000, 180000],
-}
+// 从精零 1 级培养到精二 1 级，不包含精英化费用。
 const ELITE_LEVELING_COST_BY_RARITY = {
-  4: { lmd: 135241, exp: 150200 },
+  4: { lmd: 131241, exp: 150200 },
   5: { lmd: 231947, exp: 239400 },
   6: { lmd: 379841, exp: 361400 },
 }
-const LMD_ITEM_ID = '4001'
-const BASIC_BATTLE_RECORD_ITEM_ID = '2001'
-const BASIC_BATTLE_RECORD_EXP = 200
 
-
+const ELITE_LMD_COST_BY_RARITY = {
+  4: 75000,
+  5: 140000,
+  6: 210000,
+}
 
 // 组件挂载状态
 const isMounted = ref(false)
@@ -397,6 +424,7 @@ const headerImageUrl = ref('')
 const fileInput = ref(null)
 const imagePreviewRef = ref(null)
 const isExportingPreview = ref(false)
+const darkImageTheme = ref(true)
 
 // 图片加载错误状态
 const imageErrors = ref({
@@ -411,6 +439,7 @@ const characterData = ref({})
 // 材料价值数据
 const itemInfoMap = ref(createItemInfoMap(fallbackItemInfo))
 const itemValueLoading = ref(false)
+const useDefaultItemValues = ref(true)
 const showCalculationDetails = ref(false)
 
 // JSON加载状态
@@ -475,21 +504,30 @@ const loadJsonFromStorage = () => {
       console.log('已从本地存储恢复角色数据')
       return true
     }
+    characterData.value = {}
+    lastJsonLoadTime.value = ''
   } catch (error) {
     console.error('从本地恢复JSON数据失败:', error)
   }
   return false
 }
 
+function clearCharacterData() {
+  try {
+    clearLogicalByteCharacterData()
+    if (jsonFileInput.value) jsonFileInput.value.value = ''
+    jsonLoadError.value = ''
+    ElMessage.success('已清除本地角色数据，恢复使用内置数据')
+  } catch (error) {
+    console.error('清除本地角色数据失败:', error)
+    ElMessage.error('清除本地角色数据失败')
+  }
+}
+
 const loadStoredPageData = () => {
   const saved = localStorage.getItem(STORAGE_KEY)
-  if (saved) {
-    return saved
-  }
-
-  if (localStorage.getItem(LEGACY_MIGRATED_STORAGE_KEY) === '1') {
-    return null
-  }
+  if (saved) return saved
+  if (localStorage.getItem(LEGACY_MIGRATED_STORAGE_KEY) === '1') return null
 
   const legacySaved = localStorage.getItem(LEGACY_STORAGE_KEY)
   if (legacySaved) {
@@ -550,67 +588,22 @@ const loadCharacterData = async () => {
   jsonLoading.value = false
 }
 
-// 固定槽位数据（5个槽位）
-const slots = ref([
-  {
-    show: true,
-    star: 6,
-    title: '槽位1',
-    avatar: '',
-    data: [
-      ['', '', '', ''],
-      ['', '', '', '']
-    ],
-    titleSearchResult: ''  // 标题搜索结果
-  },
-  {
-    show: false,
-    star: 5,
-    title: '槽位2',
-    avatar: '',
-    data: [
-      ['', '', '', ''],
-      ['', '', '', '']
-    ],
-    titleSearchResult: ''
-  },
-  {
-    show: false,
-    star: 6,
-    title: '槽位3',
-    avatar: '',
-    data: [
-      ['', '', '', ''],
-      ['', '', '', '']
-    ],
-    titleSearchResult: ''
-  },
-  {
-    show: false,
-    star: 5,
-    title: '槽位4',
-    avatar: '',
-    data: [
-      ['', '', '', ''],
-      ['', '', '', '']
-    ],
-    titleSearchResult: ''
-  },
-  {
-    show: false,
-    star: 6,
-    title: '槽位5',
-    avatar: '',
-    data: [
-      ['', '', '', ''],
-      ['', '', '', '']
-    ],
-    titleSearchResult: ''
-  }
-])
+let nextSlotId = 0
+const createSlot = () => ({
+  id: `${Date.now()}-${nextSlotId++}`,
+  show: true,
+  star: 6,
+  title: '',
+  avatar: '',
+  data: [['', '', '', ''], ['', '', '', '']],
+  titleSearchResult: ''
+})
+const createDefaultSlots = () => Array.from({ length: 3 }, createSlot)
+const slots = ref(createDefaultSlots())
+const addSlot = () => slots.value.push(createSlot())
 
 // 槽位头像文件输入引用数组
-const slotAvatarFileInputs = ref([])
+const slotAvatarFileInputs = ref({})
 
 // JSON文件输入引用
 const jsonFileInput = ref(null)
@@ -691,23 +684,14 @@ const loadFromStorage = () => {
       if (typeof data.showCalculationDetails === 'boolean') {
         showCalculationDetails.value = data.showCalculationDetails
       }
-      if (data.slots && Array.isArray(data.slots) && data.slots.length === 5) {
-        // 恢复槽位数据，确保每个槽位结构正确
-        slots.value = data.slots.map(slot => ({
-          show: Boolean(slot.show),
-          star: [4, 5, 6].includes(slot.star) ? slot.star : 6,
-          title: slot.title || '',
-          avatar: slot.avatar || '',
-          data: Array.isArray(slot.data) && slot.data.length === 2
-            ? slot.data.map(row =>
-              Array.isArray(row) && row.length === 4 ? [...row] : ['', '', '', '']
-            )
-            : [
-              ['', '', '', ''],
-              ['', '', '', '']
-            ],
-          titleSearchResult: slot.titleSearchResult || ''
-        }))
+      if (typeof data.useDefaultItemValues === 'boolean') {
+        useDefaultItemValues.value = data.useDefaultItemValues
+      }
+      if (typeof data.darkImageTheme === 'boolean') {
+        darkImageTheme.value = data.darkImageTheme
+      }
+      if (Array.isArray(data.slots)) {
+        slots.value = data.slots
       }
       console.log('数据已从本地存储恢复')
     }
@@ -723,6 +707,8 @@ const saveToStorage = () => {
       headerImageUrl: headerImageUrl.value || '',
       dataText: dataText.value || '',
       showCalculationDetails: showCalculationDetails.value,
+      useDefaultItemValues: useDefaultItemValues.value,
+      darkImageTheme: darkImageTheme.value,
       slots: slots.value || [],
       lastSaved: new Date().toISOString()
     }
@@ -734,7 +720,7 @@ const saveToStorage = () => {
 }
 
 // 监听数据变化并自动保存
-const stopWatch = watch([headerImageUrl, dataText, showCalculationDetails, slots], () => {
+const stopWatch = watch([headerImageUrl, dataText, showCalculationDetails, useDefaultItemValues, darkImageTheme, slots], () => {
   // 只在组件挂载时才保存
   if (isMounted.value) {
     try {
@@ -843,35 +829,37 @@ const clearHeaderImage = () => {
 }
 
 // 设置槽位头像文件输入引用
-const setSlotAvatarFileInputRef = (el, index) => {
+const setSlotAvatarFileInputRef = (el, id) => {
   if (el) {
-    slotAvatarFileInputs.value[index] = el
+    slotAvatarFileInputs.value[id] = el
+  } else {
+    delete slotAvatarFileInputs.value[id]
   }
 }
 
 // 触发槽位头像文件选择
-const triggerSlotAvatarFileInput = (index) => {
-  const input = slotAvatarFileInputs.value[index]
+const triggerSlotAvatarFileInput = (id) => {
+  const input = slotAvatarFileInputs.value[id]
   input?.click()
 }
 
 // 处理槽位头像文件选择
-const handleSlotAvatarFileSelect = (event, index) => {
+const handleSlotAvatarFileSelect = (event, slot) => {
   const file = event.target.files[0]
   if (file && file.type.startsWith('image/')) {
-    loadSlotAvatarFile(file, index)
+    loadSlotAvatarFile(file, slot)
   }
 }
 
 // 加载槽位头像文件
-const loadSlotAvatarFile = (file, index) => {
+const loadSlotAvatarFile = (file, slot) => {
   const reader = new FileReader()
 
   reader.onload = (e) => {
     // 只在组件挂载时才更新数据
-    if (isMounted.value) {
+    if (isMounted.value && slots.value.includes(slot)) {
       try {
-        slots.value[index].avatar = e.target.result
+        slot.avatar = e.target.result
       } catch (error) {
         console.error('加载头像失败:', error)
       }
@@ -893,9 +881,9 @@ const loadSlotAvatarFile = (file, index) => {
 }
 
 // 清除槽位头像
-const clearSlotAvatar = (index) => {
-  slots.value[index].avatar = ''
-  const input = slotAvatarFileInputs.value[index]
+const clearSlotAvatar = (slot) => {
+  slot.avatar = ''
+  const input = slotAvatarFileInputs.value[slot.id]
   if (input) {
     input.value = ''
   }
@@ -916,14 +904,8 @@ const waitForImages = async (target) => {
 }
 
 const getPreviewExportFileName = () => {
-  const date = new Date()
-  const dateText = [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, '0'),
-    String(date.getDate()).padStart(2, '0'),
-  ].join('')
-
-  return `${dateText}精二性价比.png`
+  const dateText = dateFormat(new Date(), 'yyyyMMdd').slice(2)
+  return `${dateText}-精二性价比.png`
 }
 
 const downloadPreviewPng = async () => {
@@ -962,64 +944,7 @@ const downloadPreviewPng = async () => {
 const clearAllData = () => {
   if (confirm('确定要清除所有数据吗？此操作不可恢复！')) {
     headerImageUrl.value = ''
-    // 重置槽位到默认状态
-    slots.value = [
-      {
-        show: true,
-        star: 6,
-        title: '槽位1',
-        avatar: '',
-        data: [
-          ['', '', '', ''],
-          ['', '', '', '']
-        ],
-        titleSearchResult: ''
-      },
-      {
-        show: false,
-        star: 5,
-        title: '槽位2',
-        avatar: '',
-        data: [
-          ['', '', '', ''],
-          ['', '', '', '']
-        ],
-        titleSearchResult: ''
-      },
-      {
-        show: false,
-        star: 6,
-        title: '槽位3',
-        avatar: '',
-        data: [
-          ['', '', '', ''],
-          ['', '', '', '']
-        ],
-        titleSearchResult: ''
-      },
-      {
-        show: false,
-        star: 5,
-        title: '槽位4',
-        avatar: '',
-        data: [
-          ['', '', '', ''],
-          ['', '', '', '']
-        ],
-        titleSearchResult: ''
-      },
-      {
-        show: false,
-        star: 6,
-        title: '槽位5',
-        avatar: '',
-        data: [
-          ['', '', '', ''],
-          ['', '', '', '']
-        ],
-        titleSearchResult: ''
-      }
-    ]
+    slots.value = createDefaultSlots()
     localStorage.removeItem(STORAGE_KEY)
     localStorage.setItem(LEGACY_MIGRATED_STORAGE_KEY, '1')
     console.log('所有数据已清除')
@@ -1184,26 +1109,21 @@ function getMaterialCost(costObject = {}, map = itemInfoMap.value) {
   }, 0)
 }
 
-function addCostItem(costObject, itemId, count) {
-  const numericCount = Number(count || 0)
-  if (numericCount > 0) {
-    costObject[itemId] = (costObject[itemId] || 0) + numericCount
-  }
-}
-
 function getElite2MergedCost(operatorCost, rarity) {
-  const mergedCost = mergeCostObjects([operatorCost.elite?.[1] || {}, operatorCost.elite?.[2] || {}])
-  const lmdCost = ELITE_LMD_COST_BY_RARITY[rarity] || []
-  if (lmdCost.length > 0) {
-    addCostItem(mergedCost, LMD_ITEM_ID, lmdCost.reduce((total, count) => total + count, 0))
+  const mergedCost = {}
+  for (const phase of [operatorCost.elite?.[1], operatorCost.elite?.[2]]) {
+    for (const [itemId, count] of Object.entries(phase || {})) {
+      if (itemId !== '4001') {
+        mergedCost[itemId] = (mergedCost[itemId] || 0) + Number(count || 0)
+      }
+    }
   }
 
   const levelingCost = ELITE_LEVELING_COST_BY_RARITY[rarity]
   if (levelingCost) {
-    addCostItem(mergedCost, LMD_ITEM_ID, levelingCost.lmd)
-    addCostItem(mergedCost, BASIC_BATTLE_RECORD_ITEM_ID, Math.ceil(levelingCost.exp / BASIC_BATTLE_RECORD_EXP))
+    mergedCost['4001'] = ELITE_LMD_COST_BY_RARITY[rarity] + levelingCost.lmd
+    mergedCost['2003'] = levelingCost.exp / 1000
   }
-
   return mergedCost
 }
 
@@ -1226,6 +1146,9 @@ function buildRankingContext(map, operatorCostTable) {
   const skillCostsByRarity = new Map()
 
   for (const [charId, operatorCost] of Object.entries(operatorCostTable)) {
+    if (isExcludedFromRanking(charId)) {
+      continue
+    }
     const rarity = getDisplayRarity(charId)
     if (!rarity) {
       continue
@@ -1383,7 +1306,7 @@ function buildMatchedDataFromOperator(operator, context, map) {
     const totalCost = getElite2RankingCost(operatorCost, operator.rarity, map)
     matchedData.elite = {
       cost: formatSlotCost(totalCost),
-      rank: getRank(context.eliteCostsByRarity.get(operator.rarity) || [], totalCost),
+      rank: isExcludedFromRanking(operator.charId) ? '-' : getRank(context.eliteCostsByRarity.get(operator.rarity) || [], totalCost),
     }
   }
 
@@ -1397,7 +1320,7 @@ function buildMatchedDataFromOperator(operator, context, map) {
     const totalCost = getMaterialCost(mergedCost, map)
     matchedData[field] = {
       cost: formatSlotCost(totalCost),
-      rank: getRank(context.skillCostsByRarity.get(operator.rarity) || [], totalCost),
+      rank: isExcludedFromRanking(operator.charId) ? '-' : getRank(context.skillCostsByRarity.get(operator.rarity) || [], totalCost),
     }
   })
 
@@ -1472,35 +1395,54 @@ function applyMatchedDataToSlot(index, data) {
   }
 }
 
-function matchSlotData(index) {
+function matchSlotData(index, silent = false) {
   const slot = slots.value[index]
   const operatorName = slot?.title?.trim()
   if (!operatorName) {
-    alert('请先输入干员名称')
-    return
+    if (!silent) alert('请先输入干员名称')
+    return false
   }
 
   const operator = getSlotMatchedOperator(slot)
   if (!operator) {
-    ElMessage.warning(`未找到干员「${operatorName}」`)
-    return
+    if (!silent) ElMessage.warning(`未找到干员「${operatorName}」`)
+    return false
   }
 
   const matchedData = buildMatchedDataFromOperator(operator, rankingContext.value, itemInfoMap.value)
   if (!matchedData) {
-    ElMessage.warning(`未找到「${operatorName}」的养成数据`)
-    return
+    if (!silent) ElMessage.warning(`未找到「${operatorName}」的养成数据`)
+    return false
   }
 
   applyMatchedDataToSlot(index, matchedData)
-  ElMessage.success(`已匹配 ${matchedData.name}`)
+  if (!silent) ElMessage.success(`已匹配 ${matchedData.name}`)
+  return true
+}
+
+function matchAllSlots() {
+  const failed = []
+  let matched = 0
+  slots.value.forEach((slot, index) => {
+    if (!canMatchSlotData(slot, index)) return
+    if (matchSlotData(index, true)) {
+      matched++
+    } else {
+      failed.push(`槽位 ${index + 1}（${slot.title.trim()}）`)
+    }
+  })
+  if (failed.length) {
+    ElMessage.warning(`已匹配 ${matched} 个槽位，未匹配：${failed.join('、')}`)
+  } else if (matched) {
+    ElMessage.success(`已匹配 ${matched} 个槽位`)
+  }
 }
 
 function saveData() {
   let slotIndex = 0
   for (const data of getParsedEliteDataMap().values()) {
     if (slotIndex >= slots.value.length) {
-      break
+      addSlot()
     }
 
     applyMatchedDataToSlot(slotIndex, data)
@@ -1550,7 +1492,7 @@ function parseEliteText(text) {
 async function refreshItemValues() {
   itemValueLoading.value = true
   try {
-    const itemList = await itemCache.getItemValueCacheByConfig(getStageConfig())
+    const itemList = await getItemInfoList(useDefaultItemValues.value ? defaultConfig : getStageConfig())
     itemInfoMap.value = createItemInfoMap(itemList)
   } catch (error) {
     console.error(error)
@@ -1600,6 +1542,7 @@ onMounted(() => {
 /* 左栏：制图区 */
 .left-panel {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   border-right: 1px solid #ddd;
@@ -1608,7 +1551,7 @@ onMounted(() => {
 
 /* 右栏：输入区 */
 .right-panel {
-  width: 400px;
+  flex: 0 0 400px;
   display: flex;
   flex-direction: column;
   background-color: #fff;
@@ -1620,6 +1563,8 @@ onMounted(() => {
   border-bottom: 1px solid #ddd;
   background-color: #fff;
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
   justify-content: space-between;
 }
@@ -1632,11 +1577,13 @@ onMounted(() => {
 
 .panel-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
 
 .download-preview-btn,
+.theme-preview-btn,
 .clear-all-btn {
   padding: 6px 12px;
   border-radius: 4px;
@@ -1664,6 +1611,22 @@ onMounted(() => {
   opacity: 0.68;
 }
 
+.theme-preview-btn {
+  color: #333;
+  background-color: #fff;
+  border: 1px solid #ddd;
+}
+
+.theme-preview-btn:hover:not(:disabled) {
+  color: #409eff;
+  border-color: #409eff;
+}
+
+.theme-preview-btn:disabled {
+  cursor: wait;
+  opacity: 0.68;
+}
+
 .clear-all-btn {
   color: #666;
   background-color: #fff;
@@ -1679,16 +1642,19 @@ onMounted(() => {
 /* 制图区域 */
 .canvas-area {
   flex: 1;
+  min-width: 0;
   padding: 20px;
   overflow: auto;
   display: flex;
   align-items: flex-start;
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 /* 图片预览容器 */
 .image-preview {
+  flex: 0 0 1080px;
   width: 1080px;
+  margin: 0 auto;
   background-color: #fff;
   overflow: hidden;
 }
@@ -1817,12 +1783,14 @@ onMounted(() => {
 /* 数据表格区域 */
 .data-grid {
   width: 900px;
+  box-sizing: border-box;
+  border-right: 2px solid #333;
   overflow: hidden;
   display: block;
 }
 
 .data-grid table {
-  width: 900px;
+  width: 100%;
   border-collapse: collapse;
   font-size: 0.85rem;
   display: table;
@@ -2144,6 +2112,14 @@ onMounted(() => {
   font-size: 1rem;
   font-weight: 600;
   color: #333;
+}
+
+.clear-character-data-btn {
+  margin-top: 12px;
+}
+
+.material-value-header {
+  margin-top: 16px;
 }
 
 .json-upload-btn {
@@ -2481,6 +2457,22 @@ onMounted(() => {
 }
 
 /* 槽位配置 */
+.slot-controls {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.slot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .slots-container {
   margin-top: 10px;
 }
@@ -2500,6 +2492,7 @@ onMounted(() => {
 .slot-header {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 12px;
   padding-bottom: 8px;
@@ -2644,6 +2637,110 @@ onMounted(() => {
   padding: 0 10px;
 }
 
+@media (max-width: 1100px) {
+  .logical-byte-tool-page {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+
+  .logical-byte-container {
+    flex-direction: column;
+    overflow: visible;
+  }
+
+  .right-panel {
+    order: -1;
+    flex: none;
+    width: 100%;
+  }
+
+  .left-panel {
+    min-height: 70vh;
+  }
+
+  .input-area {
+    overflow: visible;
+  }
+}
+
+/* 图片主题由预览设置控制，也用于 PNG 导出。 */
+.image-preview.image-theme-dark {
+  background-color: #2d2d2d;
+}
+
+.image-preview.image-theme-dark .image-section {
+  border-bottom-color: #444;
+}
+
+.image-preview.image-theme-dark .image-container {
+  background-color: #1e1e1e;
+}
+
+.image-preview.image-theme-dark .empty-placeholder {
+  background-color: #1e1e1e;
+  border-color: #555;
+  color: #888;
+}
+
+.image-preview.image-theme-dark .header-section {
+  background-color: #1a2332;
+}
+
+.image-preview.image-theme-dark .header-section .empty-placeholder {
+  background-color: #1a2332;
+}
+
+.image-preview.image-theme-dark .data-table {
+  background-color: #2d2d2d;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.image-preview.image-theme-dark .table-title {
+  background-color: #1e1e1e;
+  color: #e0e0e0;
+  border-bottom-color: #444;
+}
+
+.image-preview.image-theme-dark .avatar-placeholder {
+  background-color: #1e1e1e;
+  color: #888;
+}
+
+.image-preview.image-theme-dark .header-cell {
+  border-color: #666;
+  color: #aaa;
+  background-color: #1e1e1e;
+}
+
+.image-preview.image-theme-dark .character-name-cell {
+  background-color: #1a3a52;
+  color: #64b5f6;
+}
+
+.image-preview.image-theme-dark .empty-header {
+  background-color: #1e1e1e;
+}
+
+.image-preview.image-theme-dark .row-header {
+  background-color: #1e1e1e;
+  color: #aaa;
+}
+
+.image-preview.image-theme-dark .data-cell {
+  border-color: #666;
+  color: #e0e0e0;
+  background-color: #2d2d2d;
+}
+
+.image-preview.image-theme-dark .data-grid tbody tr:hover {
+  background-color: transparent;
+}
+
+.image-preview.image-theme-dark .data-grid {
+  border-right-color: #666;
+}
+
 /* 暗色主题适配 */
 @media (prefers-color-scheme: dark) {
   .left-panel {
@@ -2667,6 +2764,12 @@ onMounted(() => {
     color: #aaa;
   }
 
+  .theme-preview-btn {
+    background-color: #2d2d2d;
+    border-color: #555;
+    color: #e0e0e0;
+  }
+
   .download-preview-btn {
     background-color: #337ecc;
     border-color: #337ecc;
@@ -2681,32 +2784,6 @@ onMounted(() => {
     background-color: #3d1f1f;
     border-color: #f56c6c;
     color: #f56c6c;
-  }
-
-  .image-preview {
-    background-color: #2d2d2d;
-  }
-
-  .image-section {
-    border-bottom-color: #444;
-  }
-
-  .image-container {
-    background-color: #1e1e1e;
-  }
-
-  .empty-placeholder {
-    background-color: #1e1e1e;
-    border-color: #555;
-    color: #888;
-  }
-
-  .header-section {
-    background-color: #1a2332;
-  }
-
-  .header-section .empty-placeholder {
-    background-color: #1a2332;
   }
 
   .input-label {
@@ -2800,52 +2877,6 @@ onMounted(() => {
     background-color: #3d1f1f;
     border-color: #f56c6c;
     color: #f56c6c;
-  }
-
-  .data-table {
-    background-color: #2d2d2d;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  }
-
-  .table-title {
-    background-color: #1e1e1e;
-    color: #e0e0e0;
-    border-bottom-color: #444;
-  }
-
-  .avatar-placeholder {
-    background-color: #1e1e1e;
-    color: #888;
-  }
-
-  .header-cell {
-    border-color: #666;
-    color: #aaa;
-    background-color: #1e1e1e;
-  }
-
-  .character-name-cell {
-    background-color: #1a3a52;
-    color: #64b5f6;
-  }
-
-  .empty-header {
-    background-color: #1e1e1e;
-  }
-
-  .row-header {
-    background-color: #1e1e1e;
-    color: #aaa;
-  }
-
-  .data-cell {
-    border-color: #666;
-    color: #e0e0e0;
-    background-color: #2d2d2d;
-  }
-
-  .data-grid tbody tr:hover {
-    background-color: transparent;
   }
 
   .table-form {
