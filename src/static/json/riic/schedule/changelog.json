@@ -6,26 +6,77 @@
     },
     "data": {
       "label": "数据模块",
-      "version": "v20261107.2156"
+      "version": "v20261203.0832"
     },
     "team": {
       "label": "班组模块",
-      "version": "v20261102.2155"
+      "version": "v20261203.0832"
     },
     "assembler": {
       "label": "组装器",
-      "version": "v20261107.2241"
+      "version": "v20261203.0832"
     },
     "yield": {
       "label": "收益计算器",
-      "version": "v20261102.2155"
+      "version": "v20261203.0832"
     },
     "recommendation": {
       "label": "调试信息",
-      "version": "v20261102.2155"
+      "version": "v20261203.0832"
     }
   },
   "entries": [
+    {
+      "date": "2026-12-03",
+      "version": "v20261203.0832",
+      "items": [
+        {
+          "module": "数据模块",
+          "type": "update",
+          "level": 3,
+          "description": "新增初旬和莫菲丝的基建技能及排班候补数据，同步罗兰的收益计算数据",
+          "authors": [
+            "Nspace-U"
+          ]
+        },
+        {
+          "module": "班组模块",
+          "type": "update",
+          "level": 4,
+          "description": "支持莫菲丝与爱丽丝的贸易站联动，自动排班按班次检查爱丽丝的宿舍支援与补位占用",
+          "authors": [
+            "Nspace-U"
+          ]
+        },
+        {
+          "module": "组装器",
+          "type": "update",
+          "level": 3,
+          "description": "莫菲丝工作时优先将爱丽丝安排至满级宿舍",
+          "authors": [
+            "Nspace-U"
+          ]
+        },
+        {
+          "module": "收益计算器",
+          "type": "update",
+          "level": 4,
+          "description": "按爱丽丝所在宿舍的等级计算莫菲丝的梦境效率加成",
+          "authors": [
+            "Nspace-U"
+          ]
+        },
+        {
+          "module": "调试信息",
+          "type": "fix",
+          "level": 2,
+          "description": "规则诊断补充莫菲丝联动所需的宿舍等级条件",
+          "authors": [
+            "Nspace-U"
+          ]
+        }
+      ]
+    },
     {
       "date": "2026-11-07",
       "version": "v20261107.2241",
