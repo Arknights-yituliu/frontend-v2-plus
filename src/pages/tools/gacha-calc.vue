@@ -222,7 +222,7 @@ function batchGenerationServerMaintenanceRewards() {
     return reward;
   }
 
-  
+
 }
 
 //用户选择的活动
@@ -600,7 +600,7 @@ function updateScheduleOption(index) {
 //折叠面板绑定的集合，如果集合中有折叠面板的name，面板会默认展开，当点击展开面板时，面板组件也会将面板组件的name赋值给这个集合
 // 值有 'exist', 'custom', 'daily', 'potential','recharge', 'activity', 'other'
 let resultCollapseActiveNames = ref(["calculationResult", "developer"]);
-let optionsCollapseActiveNames = ref(["exist", "daily", "activity", "other"]);
+let optionsCollapseActiveNames = ref(["exist", "reserve", "daily", "activity", "other"]);
 
 //日常资源
 let dailyReward = ref({
@@ -813,6 +813,7 @@ let calculationResult = ref({
   monthlyCardSelected: false,
   //库存总抽数
   existTotalDraw: 0,
+  reserveTotalDraw: 0,
   //日常总抽数
   dailyTotalDraw: 0,
   //潜在总抽数
@@ -858,6 +859,7 @@ const userConfigV2 = ref({
   existGachaTicket: 0,
   existTenGachaTicket: 0,
   correctOrundum: 0, //用于修正的合成玉数量
+  correctOriginium: 0, //用于修正的源石数量
   skinBudget: 0, //要购买多少皮肤(18石)
   skinBudgetPlus: 0, // 要购买多少高级皮肤(21石)
   skinBudgetPro: 0, // 要购买多少顶级皮肤(24石)
@@ -1043,11 +1045,6 @@ function gachaResourcesCalculation() {
     officialMonthlyCardReward.value = officialMonthlyCardRemainingDays.value * 200;
     orundum += officialMonthlyCardReward.value;
 
-    //判断源石是否用于抽卡
-    if (!userConfigV2.value.originiumIsUsed) {
-      originium = 0;
-    }
-
     calculationResult.value.orundum += orundum;
     calculationResult.value.originium += originium;
     calculationResult.value.gachaTicket += gachaTicket;
@@ -1071,34 +1068,27 @@ function gachaResourcesCalculation() {
    * 计算用户库存抽卡次数
    */
   function existCalculate() {
-    let orundum = stringToNumber(userConfigV2.value.existOrundum);
-    let originium = stringToNumber(userConfigV2.value.existOriginium);
+    const orundum = stringToNumber(userConfigV2.value.existOrundum);
+    const originium = stringToNumber(userConfigV2.value.existOriginium);
     const gachaTicket = stringToNumber(userConfigV2.value.existGachaTicket);
     const tenGachaTicket = stringToNumber(userConfigV2.value.existTenGachaTicket);
 
-    //计算用户自定义修正的合成玉
-    orundum += stringToNumber(userConfigV2.value.correctOrundum.toString());
-    //计算用户预留给皮肤的源石
-    originium -= stringToNumber(userConfigV2.value.skinBudget.toString()) * 18;
-    //计算用户预留给高级皮肤的源石
-    originium -= stringToNumber(userConfigV2.value.skinBudgetPlus.toString()) * 21;
-    //计算用户预留给顶级皮肤的源石
-    originium -= stringToNumber(userConfigV2.value.skinBudgetPro.toString()) * 24;
-    //计算用户预留给终极皮肤的源石
-    originium -= stringToNumber(userConfigV2.value.skinBudgetUltimate.toString()) * 27;
-    //计算用户预留给主题的源石
-    originium -= stringToNumber(userConfigV2.value.themeBudget.toString()) * 30;
+    const reserveOrundum = stringToNumber(userConfigV2.value.correctOrundum);
+    const reserveOriginium = stringToNumber(userConfigV2.value.correctOriginium)
+      - stringToNumber(userConfigV2.value.skinBudget) * 18
+      - stringToNumber(userConfigV2.value.skinBudgetPlus) * 21
+      - stringToNumber(userConfigV2.value.skinBudgetPro) * 24
+      - stringToNumber(userConfigV2.value.skinBudgetUltimate) * 27
+      - stringToNumber(userConfigV2.value.themeBudget) * 30;
 
-    if (!userConfigV2.value.originiumIsUsed) {
-      originium = 0;
-    }
-
-    calculationResult.value.orundum += orundum;
-    calculationResult.value.originium += originium;
+    calculationResult.value.orundum += orundum + reserveOrundum;
+    calculationResult.value.originium += originium + reserveOriginium;
     calculationResult.value.gachaTicket += gachaTicket;
     calculationResult.value.tenGachaTicket += tenGachaTicket;
 
-    calculationResult.value.existTotalDraw = orundum / 600 + originium * 0.3 + gachaTicket + tenGachaTicket * 10;
+    const originiumDrawFactor = userConfigV2.value.originiumIsUsed ? 0.3 : 0;
+    calculationResult.value.existTotalDraw = orundum / 600 + originium * originiumDrawFactor + gachaTicket + tenGachaTicket * 10;
+    calculationResult.value.reserveTotalDraw = reserveOrundum / 600 + reserveOriginium * originiumDrawFactor;
 
     logs.push({ key: "库存-合成玉", value: orundum });
     logs.push({ key: "库存-源石", value: originium });
@@ -1107,6 +1097,9 @@ function gachaResourcesCalculation() {
 
     if (calculationResult.value.existTotalDraw > 0) {
       pieChartDataTmp.push({ value: Math.floor(calculationResult.value.existTotalDraw), name: "库存" });
+    }
+    if (calculationResult.value.reserveTotalDraw > 0) {
+      pieChartDataTmp.push({ value: Math.floor(calculationResult.value.reserveTotalDraw), name: "预留" });
     }
   }
 
@@ -1181,14 +1174,10 @@ function gachaResourcesCalculation() {
       }
     }
 
-    if (!userConfigV2.value.originiumIsUsed) {
-      originium = 0;
-    }
-
     calculationResult.value.orundum += orundum;
     calculationResult.value.originium += originium;
 
-    calculationResult.value.potentialTotalDraw = orundum / 600 + originium * 0.3;
+    calculationResult.value.potentialTotalDraw = orundum / 600 + (userConfigV2.value.originiumIsUsed ? originium * 0.3 : 0);
 
     logs.push({ key: "潜在-合成玉", value: orundum });
     logs.push({ key: "潜在-源石", value: originium });
@@ -1302,10 +1291,6 @@ function gachaResourcesCalculation() {
       }
     }
 
-    if (!userConfigV2.value.originiumIsUsed) {
-      originium = 0;
-    }
-
     calculationResult.value.orundum += orundum;
     calculationResult.value.originium += originium;
     calculationResult.value.gachaTicket += gachaTicket;
@@ -1313,7 +1298,7 @@ function gachaResourcesCalculation() {
     calculationResult.value.totalAmountOfRecharge = totalAmountOfRecharge;
     calculationResult.value.monthlyCardAmountOfRecharge = monthlyCardAmountOfRecharge;
 
-    calculationResult.value.rechargeTotalDraw = orundum / 600 + originium * 0.3 + gachaTicket + tenGachaTicket * 10;
+    calculationResult.value.rechargeTotalDraw = orundum / 600 + (userConfigV2.value.originiumIsUsed ? originium * 0.3 : 0) + gachaTicket + tenGachaTicket * 10;
 
     logs.push({ key: "氪金-合成玉", value: orundum });
     logs.push({ key: "氪金-源石", value: originium });
@@ -1361,16 +1346,12 @@ function gachaResourcesCalculation() {
       tenGachaTicket += activity.tenGachaTicket;
     }
 
-    if (!userConfigV2.value.originiumIsUsed) {
-      originium = 0;
-    }
-
     calculationResult.value.orundum += orundum;
     calculationResult.value.originium += originium;
     calculationResult.value.gachaTicket += gachaTicket;
     calculationResult.value.tenGachaTicket += tenGachaTicket;
 
-    calculationResult.value.activityTotalDraw = orundum / 600 + originium * 0.3 + gachaTicket + tenGachaTicket * 10;
+    calculationResult.value.activityTotalDraw = orundum / 600 + (userConfigV2.value.originiumIsUsed ? originium * 0.3 : 0) + gachaTicket + tenGachaTicket * 10;
 
     logs.push({ key: "活动-合成玉", value: orundum });
     logs.push({ key: "活动-源石", value: originium });
@@ -1417,16 +1398,12 @@ function gachaResourcesCalculation() {
       tenGachaTicket += honeyCake.tenGachaTicket;
     }
 
-    if (!userConfigV2.value.originiumIsUsed) {
-      originium = 0;
-    }
-
     calculationResult.value.orundum += orundum;
     calculationResult.value.originium += originium;
     calculationResult.value.gachaTicket += gachaTicket;
     calculationResult.value.tenGachaTicket += tenGachaTicket;
 
-    calculationResult.value.otherTotalDraw = orundum / 600 + originium * 0.3 + gachaTicket + tenGachaTicket * 10;
+    calculationResult.value.otherTotalDraw = orundum / 600 + (userConfigV2.value.originiumIsUsed ? originium * 0.3 : 0) + gachaTicket + tenGachaTicket * 10;
 
     logs.push({ key: "预测-合成玉", value: orundum });
     logs.push({ key: "预测-源石", value: originium });
@@ -1439,13 +1416,13 @@ function gachaResourcesCalculation() {
   }
 
   const preciseBaseDraws =
-    calculationResult.value.orundum / 600 + calculationResult.value.gachaTicket + calculationResult.value.tenGachaTicket * 10;
-  const preciseOriginiumDraws = userConfigV2.value.originiumIsUsed ? calculationResult.value.originium * 0.3 : 0;
+    Math.max(0, calculationResult.value.orundum) / 600 + calculationResult.value.gachaTicket + calculationResult.value.tenGachaTicket * 10;
+  const preciseOriginiumDraws = userConfigV2.value.originiumIsUsed ? Math.max(0, calculationResult.value.originium) * 0.3 : 0;
 
   calculationResult.value.preciseTotalDraw = preciseBaseDraws + preciseOriginiumDraws;
   calculationResult.value.totalDraw = Math.floor(preciseBaseDraws);
 
-  singleResourceDraws.value.orundum = calculationResult.value.orundum / 600;
+  singleResourceDraws.value.orundum = Math.max(0, calculationResult.value.orundum) / 600;
   singleResourceDraws.value.gachaTicket = calculationResult.value.gachaTicket;
   singleResourceDraws.value.tenGachaTicket = calculationResult.value.tenGachaTicket * 10;
   singleResourceDraws.value.originium = 0;
@@ -1455,8 +1432,8 @@ function gachaResourcesCalculation() {
   logs.push({ key: "计算源石前", value: calculationResult.value.totalDraw });
 
   if (userConfigV2.value.originiumIsUsed) {
-    calculationResult.value.totalDraw = calculationResult.value.totalDraw + Math.floor(calculationResult.value.originium * 0.3);
-    singleResourceDraws.value.originium = calculationResult.value.originium * 0.3;
+    calculationResult.value.totalDraw = calculationResult.value.totalDraw + Math.floor(preciseOriginiumDraws);
+    singleResourceDraws.value.originium = preciseOriginiumDraws;
   }
 
   logs.push({ key: "计算源石后", value: calculationResult.value.totalDraw });
@@ -1574,6 +1551,7 @@ function readLastSettings() {
   userConfigV2.value.existGachaTicket = stringToNumber(lastSettings.existGachaTicket);
   userConfigV2.value.existTenGachaTicket = stringToNumber(lastSettings.existTenGachaTicket);
   userConfigV2.value.correctOrundum = stringToNumber(lastSettings.correctOrundum);
+  userConfigV2.value.correctOriginium = stringToNumber(lastSettings.correctOriginium);
   userConfigV2.value.skinBudget = stringToNumber(lastSettings.skinBudget);
   userConfigV2.value.skinBudgetPlus = stringToNumber(lastSettings.skinBudgetPlus);
   userConfigV2.value.skinBudgetPro = stringToNumber(lastSettings.skinBudgetPro);
@@ -1868,8 +1846,13 @@ function sharePage() {
             <table class="gacha-resources-table">
               <tbody>
                 <tr>
-                  <td class="gacha-resources-table-title">现有</td>
+                  <td class="gacha-resources-table-title">库存</td>
                   <td class="gacha-resources-table-quantity">{{ formatDrawCount(calculationResult.existTotalDraw) }}</td>
+                  <td>抽</td>
+                </tr>
+                <tr>
+                  <td>预留</td>
+                  <td>{{ formatDrawCount(calculationResult.reserveTotalDraw) }}</td>
                   <td>抽</td>
                 </tr>
                 <tr>
@@ -1935,6 +1918,13 @@ function sharePage() {
               </div>
               <span class="resources-quantity">{{ calculationResult.tenGachaTicket }}</span>
               <span class="resources-quantity-small">({{ formatDrawCount(singleResourceDraws.tenGachaTicket) }})</span>
+            </div>
+          </div>
+          <div v-if="calculationResult.originium < 0 || calculationResult.orundum < 0" class="resources-result-bar" role="alert" style="border: none; padding-top: 4px; padding-bottom: 4px; color: #e06050">
+            <div>
+              <span v-if="calculationResult.originium < 0">源石不足。 </span>
+              <span v-if="calculationResult.orundum < 0">合成玉不足。 </span>
+              不足的资源按 0 计入总抽数。
             </div>
           </div>
           <!-- 抽卡概率总览 -->
@@ -2116,11 +2106,9 @@ function sharePage() {
           <template #title>
             <div class="flex align-center">
               <div class="collapse-title-icon" style="background: rgba(119, 118, 255, 0.8)"></div>
-              <span class="collapse-title-font"> 库存/预留&emsp;{{ formatDrawCount(calculationResult.existTotalDraw) }}抽 </span>
+              <span class="collapse-title-font"> 库存&emsp;{{ formatDrawCount(calculationResult.existTotalDraw) }}抽 </span>
             </div>
           </template>
-          <div class="collapse-content-subheading"><span></span> 当前库存</div>
-
           <div class="exist-grid">
             <div class="exist-item">
               <div class="exist-item-label">
@@ -2201,7 +2189,17 @@ function sharePage() {
             <span>是否使用源石抽卡</span>
             <el-switch v-model="userConfigV2.originiumIsUsed" @click="gachaResourcesCalculation"></el-switch>
           </div>
+        </el-collapse-item>
 
+        <!--预留和修正-->
+        <el-collapse-item name="reserve" class="collapse-item">
+          <template #title>
+            <div class="flex align-center">
+              <div class="collapse-title-icon" style="background: rgba(119, 118, 255, 0.8)"></div>
+              <span class="collapse-title-font"> 预留&emsp;{{ formatDrawCount(calculationResult.reserveTotalDraw) }}抽 </span>
+            </div>
+          </template>
+          <div style="padding: 4px 12px">*预留产生的负数抽数不会影响饼图</div>
           <div class="collapse-content-subheading"><span></span> 时装预留源石</div>
           <div class="budget-grid">
             <div class="budget-item">
@@ -2237,6 +2235,21 @@ function sharePage() {
               inputmode="numeric"
               autocomplete="off"
               placeholder="0"
+              :value="userConfigV2.correctOriginium"
+              @input="sanitizeSignedIntInput('correctOriginium', $event)"
+            />
+            <span>源石自定义修正</span>
+            <div class="image-sprite">
+              <div class="bg-icon_4002"></div>
+            </div>
+            <span>{{ userConfigV2.correctOriginium }}</span>
+          </div>
+          <div class="resources-line">
+            <input
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              placeholder="0"
               :value="userConfigV2.correctOrundum"
               @input="sanitizeSignedIntInput('correctOrundum', $event)"
             />
@@ -2246,7 +2259,7 @@ function sharePage() {
             </div>
             <span>{{ userConfigV2.correctOrundum }}</span>
           </div>
-          <span class="tip"> 例如给轮换池预留、其它合成玉来源等，可填负数</span>
+          <span class="tip"> 例如给轮换池预留、其它资源来源等，可填负数</span>
         </el-collapse-item>
 
         <!--日常积累-->
