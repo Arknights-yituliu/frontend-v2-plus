@@ -63,7 +63,7 @@ function createNormalTradingRoomOperators() {
 
 const operatorTable = JSON.parse(
   fs.readFileSync(
-    new URL("../src/static/json/operator/character_table_simple.v2.json", import.meta.url),
+    new URL("../public/json/operator/character_table_simple.v2.json", import.meta.url),
     "utf8",
   ),
 );

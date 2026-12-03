@@ -1,6 +1,6 @@
 
 import operator_update_time from '/public/json/operator_update_time.json'
-import operator_table_v2 from '/src/static/json/operator/character_table_simple.v2.json'
+import operator_table_v2 from '../../public/json/operator/character_table_simple.v2.json'
 import {dateFormat} from "/src/utils/dateUtil.js";
 
 function getEquipUpdateTime(){

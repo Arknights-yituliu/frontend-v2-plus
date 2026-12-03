@@ -1,4 +1,4 @@
-import RIIC_OPERATOR_TABLE from "../../static/json/operator/character_table_simple.v2.json" with {
+import RIIC_OPERATOR_TABLE from "../../../public/json/operator/character_table_simple.v2.json" with {
   type: "json",
 };
 
