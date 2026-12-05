@@ -16,7 +16,10 @@ import {
 } from "./l65-fiammetta-recovery.js";
 import {
   buildRiicActiveOperatorIdsByStateIndex,
+  buildRiicActiveOperatorIdsByScopeForStateIndexes,
+  createRiicPlanRosterStates,
   evaluateRiicActiveRosterPlanEffects,
+  getRiicActiveRosterHangerOrder,
   getRiicActiveRosterCandidatePriority,
   getRiicActiveOperatorIdsForStateIndexes,
 } from "./l65-active-roster-effects.js";
@@ -24,7 +27,10 @@ import {
   RIIC_ACTIVE_ROSTER_RUNTIME_RULES,
   riicActiveRosterScopeMatches,
 } from "./riic-active-roster-rule-data.js";
-import { getRiicReservedDormitorySupportOperatorIds } from "./l30-rules.js";
+import {
+  getRiicLayer3SupportRoomPlacements,
+  getRiicReservedDormitorySupportOperatorIds,
+} from "./l30-rules.js";
 
 const AUTOMATION_POWER_SUPPORT_OPERATOR_ID = "char_1027_greyy2";
 
@@ -48,6 +54,7 @@ function createRiicFallbackPlanCache({ idleFillOperators = [] } = {}) {
     occupiedOperatorIds,
     excludedOperatorIds,
     activeOperatorIds,
+    activeOperatorIdsByScope,
     fiammettaRecovery,
     maxPlanCount,
     create,
@@ -71,6 +78,7 @@ function createRiicFallbackPlanCache({ idleFillOperators = [] } = {}) {
         normalizeRiicFallbackCacheOperatorIds(excludedOperatorIds),
       activeOperatorIds:
         normalizeRiicFallbackCacheOperatorIds(activeOperatorIds),
+      activeOperatorIdsByScope,
       fiammettaRecovery: normalizeRiicFiammettaRecovery(
         fiammettaRecovery,
       ),
@@ -232,6 +240,57 @@ function getRiicCandidateDurationWeightedValue({
   return cycleHours > 0 ? totalContributionPercent * activeHours / cycleHours : 0;
 }
 
+function addProjectedSupportOperators({ states, layoutData, ownedOperators, idleFillOperators }) {
+  const roomTypes = ["processing", "training"];
+  const capacities = layoutData.supportRoomCapacities || Object.fromEntries(
+    roomTypes.map((type) => [
+      type,
+      (layoutData.facilities || []).filter(
+        (room) => room.facilityType === type && room.stationLevel > 0,
+      ).length * (type === "training" ? 2 : 1),
+    ]),
+  );
+  if (!roomTypes.some((type) => capacities[type] > 0)) return;
+
+  // 先统计各班排定的人员和辅助设施占位，避免把其他班次需要的干员当作空闲。
+  const useCount = new Map();
+  const freeSlotsByState = states.map((state) => {
+    const placements = getRiicLayer3SupportRoomPlacements({
+      roomAssignments: state.targets.map(({ scope, operatorIds }) => ({ ...scope, operatorIds })),
+      claimedOperatorIds: state.activeOperatorIds,
+      roomCapacityByType: capacities,
+      ownedOperators,
+      layoutData,
+      idleFillOperators,
+    });
+    for (const [type, operators] of Object.entries(placements)) {
+      const capacity = roomTypes.includes(type) ? capacities[type] || 0 : operators.length;
+      for (const { charId } of operators.slice(0, capacity)) state.activeOperatorIds.add(charId);
+    }
+    for (const id of state.activeOperatorIds) useCount.set(id, (useCount.get(id) || 0) + 1);
+    return roomTypes.reduce((slots, type) =>
+      slots + Math.max(0, (capacities[type] || 0) - (placements[type]?.length || 0)), 0);
+  });
+
+  for (const [index, state] of states.entries()) {
+    const freeSlots = freeSlotsByState[index];
+    if (!freeSlots) continue;
+    const hangers = getRiicActiveRosterHangerOrder({
+      idleFillOperators,
+      activeOperatorIds: state.activeOperatorIds,
+      activeOperatorIdsByScope: buildRiicActiveOperatorIdsByScopeForStateIndexes({
+        selectedEntries: state.targets,
+      }),
+      stateUseCountByOperatorId: useCount,
+      maxStateUseCount: Math.max(1, states.length - 1),
+    });
+    for (const { charId } of hangers.slice(0, freeSlots)) {
+      state.activeOperatorIds.add(charId);
+      useCount.set(charId, (useCount.get(charId) || 0) + 1);
+    }
+  }
+}
+
 function getAutomaticRoomTeamOptions({
   candidate,
   selectionKey,
@@ -240,6 +299,7 @@ function getAutomaticRoomTeamOptions({
   fallbackPlanLimit,
   claimedOperatorIds = new Set(),
   activeOperatorIds = null,
+  activeOperatorIdsByScope = null,
   activeStateIndexes = [],
   staffingRotationSegments = [],
   fiammettaTargetStateIndexes = new Set(),
@@ -333,6 +393,7 @@ function getAutomaticRoomTeamOptions({
     occupiedOperatorIds,
     excludedOperatorIds,
     activeOperatorIds: activeSelectionOperatorIds,
+    activeOperatorIdsByScope,
     fiammettaRecovery: fiammettaRecoveryForFallback,
     maxPlanCount: fallbackPlanLimit,
     create: () =>
@@ -344,6 +405,7 @@ function getAutomaticRoomTeamOptions({
         excludedOperatorIds,
         ownedOperators,
         activeOperatorIds: activeSelectionOperatorIds,
+        activeOperatorIdsByScopeBySelectionKey: { [selectionKey]: activeOperatorIdsByScope },
         fiammettaRecovery: fiammettaRecoveryForFallback,
         maxPlanCount: fallbackPlanLimit,
       }),
@@ -356,6 +418,7 @@ function getAutomaticRoomTeamOptions({
       excludedOperatorIds,
       ownedOperators,
       activeOperatorIds: activeSelectionOperatorIds,
+      activeOperatorIdsByScopeBySelectionKey: { [selectionKey]: activeOperatorIdsByScope },
       fiammettaRecovery: fiammettaRecoveryForFallback,
       maxPlanCount: fallbackPlanLimit,
     }),
@@ -414,9 +477,15 @@ function getAutomaticRoomTeamOptions({
     const activeRosterPriority = getRiicActiveRosterCandidatePriority({
       candidate: materializedCandidate,
       activeOperatorIds: activeSelectionOperatorIds,
+      activeOperatorIdsByScope,
     });
     const contribution = getRiicRuntimeCandidateContributionBreakdown(materializedCandidate);
-    const baseRankingValue = contribution.rankingValue + Number(activeRosterPriority.roomPriority || 0);
+    // 来源设施技能的加成已在整组评分中结算，只用挂件规则的优先级引导选人。
+    const selectionPriority = activeRosterPriority.applications.reduce(
+      (total, application) => total + (application.sourceScope ? 0 : application.roomPriority),
+      0,
+    );
+    const baseRankingValue = contribution.rankingValue;
 
     return [
       {
@@ -440,8 +509,9 @@ function getAutomaticRoomTeamOptions({
         activeOperatorIds: [...activeSelectionOperatorIds],
         materializedCandidate,
         activeRosterPriority,
+        selectionPriority,
         baseRankingValue,
-        rankingValue: baseRankingValue,
+        rankingValue: baseRankingValue + selectionPriority,
         durationWeightedValue: getRiicCandidateDurationWeightedValue({
           totalContributionPercent: contribution.totalContributionPercent,
           activeStateIndexes, staffingRotationSegments,
@@ -641,6 +711,7 @@ export function buildRiicAutomaticRoomGroupSelections({
       groups: planningGroups,
       candidateStatesByGroupId,
     });
+  const requiredTeamCount = selectionCohorts.reduce((total, cohort) => total + cohort.teamCount, 0);
   const runtimeDebug = collectPlanningDebug || collectRuntimeProgress
     ? {
         status: "running",
@@ -782,6 +853,7 @@ export function buildRiicAutomaticRoomGroupSelections({
                 : selection?.slot,
             teamIndex: selectedTeamIndex,
             candidate: {
+              candidateScope: selection?.option?.materializedCandidate?.candidateScope,
               operatorIds:
                 selection?.option?.materializedCandidate?.operatorIds || [],
             },
@@ -798,6 +870,10 @@ export function buildRiicAutomaticRoomGroupSelections({
           controlCenterSegments.length === 0
             ? [...normalizedControlCenterOperatorIds]
             : [],
+      });
+      const activeOperatorIdsByScope = buildRiicActiveOperatorIdsByScopeForStateIndexes({
+        selectedEntries: priorSelectedEntries,
+        stateIndexes: targetStateIndexes,
       });
       // 支援必须覆盖整个贸易班次；爱丽丝在其中任一状态工作时都不能按完整加成估算。
       if (
@@ -869,6 +945,7 @@ export function buildRiicAutomaticRoomGroupSelections({
               fallbackPlanLimit,
               claimedOperatorIds,
               activeOperatorIds,
+              activeOperatorIdsByScope,
               activeStateIndexes: targetStateIndexes,
               staffingRotationSegments: staffingCohort.rotationSegments || [],
               fiammettaTargetStateIndexes,
@@ -944,16 +1021,22 @@ export function buildRiicAutomaticRoomGroupSelections({
       return candidateOptions;
     },
     evaluatePlan: (plan) => {
-      const activeRosterEffects = evaluateRiicActiveRosterPlanEffects({
-        plan,
-        ownedOperators,
-        controlCenterSegments,
-      });
+      const states = createRiicPlanRosterStates({ plan, controlCenterSegments });
+      const activeRosterEffects = evaluateRiicActiveRosterPlanEffects({ states, ownedOperators });
       plan.activeRosterEffects = activeRosterEffects;
+
+      // 搜索时用挂件优先级保留候选。配队完成后，这部分分数以实际可停靠的增益为上限。
+      let hangerPriority = plan.selectionPriority;
+      if (hangerPriority > 0 && plan.selections.length === requiredTeamCount) {
+        addProjectedSupportOperators({ states, layoutData, ownedOperators, idleFillOperators });
+        const projected = evaluateRiicActiveRosterPlanEffects({ states, ownedOperators });
+        hangerPriority = Math.min(hangerPriority, projected.rankingBonus - activeRosterEffects.rankingBonus);
+      }
 
       return (
         Number(plan.baseRankingValue || 0) +
         Number(activeRosterEffects.rankingBonus || 0) +
+        hangerPriority +
         Number(activeRosterEffects.sameShiftPriority?.rankingCorrection || 0)
       );
     },
