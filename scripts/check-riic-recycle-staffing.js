@@ -64,7 +64,7 @@ try {
     materializeRiicRoomTeamCandidate,
     mergeRiicIndividualRoomTeamCandidates,
   } = await vite.ssrLoadModule("/src/utils/riic/l62-room-team-materializer.js");
-  const { getRiicActiveRosterHangerOrder, buildRiicActiveOperatorIdsBySelectionKey } =
+  const { getRiicActiveRosterHangerOrder, buildRiicActiveOperatorIdsBySelectionKey, buildRiicActiveOperatorIdsByScopeForStateIndexes } =
     await vite.ssrLoadModule("/src/utils/riic/l65-active-roster-effects.js");
 
   const RECYCLE_FILL_ID = "char_4232_hbound"; // 旅骨，E1 → 拾荒者 +20%
@@ -381,6 +381,75 @@ try {
     idleFillOperators,
     activeOperatorIds: [MAKOTO_ID, NASTI_ID],
   });
+  for (const [scope, expected] of [
+    [{ "control:all": [MAKOTO_ID] }, false],
+    [{ "manufacture:gold": [MAKOTO_ID] }, true],
+  ]) {
+    const order = getRiicActiveRosterHangerOrder({
+      idleFillOperators,
+      activeOperatorIds: [MAKOTO_ID],
+      activeOperatorIdsByScope: scope,
+    });
+    assert.equal(order.some((candidate) => candidate.charId === AIGIS_ID), expected,
+      "结城理仅在制造站工作时应触发 S.E.E.S. 挂件");
+  }
+  for (const [scope, expected] of [
+    [{ "manufacture:gold": [NASTI_ID] }, true],
+    [{ "manufacture:exp": [NASTI_ID] }, false],
+    [{ "control:all": [NASTI_ID] }, false],
+  ]) {
+    const order = getRiicActiveRosterHangerOrder({
+      idleFillOperators, activeOperatorIds: [NASTI_ID], activeOperatorIdsByScope: scope,
+    });
+    assert.equal(order.some((candidate) => candidate.charId === SILENT_ID), expected,
+      "娜斯提仅在赤金制造站工作时应触发莱茵生命挂件");
+  }
+  const alternatingScope = buildRiicActiveOperatorIdsByScopeForStateIndexes({
+    selectedEntries: [
+      { scope: { roomType: "manufacture", product: "gold" }, stateIndexes: [0], operatorIds: [MAKOTO_ID, NASTI_ID] },
+      { scope: { roomType: "manufacture", product: "exp" }, stateIndexes: [1], operatorIds: [MAKOTO_ID, NASTI_ID] },
+    ],
+    stateIndexes: [0, 1],
+  });
+  assert.ok(alternatingScope["manufacture:all"].includes(MAKOTO_ID));
+  assert.ok(!alternatingScope["manufacture:gold"].includes(NASTI_ID));
+
+  for (const inManufacture of [false, true]) {
+    const factoryCandidate = { key: "makoto", candidateScope: { roomType: "manufacture", product: "gold" }, operatorIds: [MAKOTO_ID], fallback: { count: 0 } };
+    const result = buildRiicTailFillResult({
+      groups: [
+        ...(inManufacture ? [{ id: "factory", facility: "manufacture" }] : []),
+        { id: "recycle", facility: "recycle" },
+      ],
+      candidateStatesByGroupId: {
+        ...(inManufacture ? { factory: { status: "ready", cohorts: [{ id: "factory", candidates: [factoryCandidate] }] } } : {}),
+        recycle: { status: "ready", cohorts: [{ id: "recycle", candidates: [recycleCandidate] }] },
+      },
+      selections: {
+        ...(inManufacture ? { factory: { factory: [factoryCandidate.key] } } : {}),
+        recycle: { recycle: [recycleCandidate.key] },
+      },
+      controlCenterOperatorIds: inManufacture ? [] : [MAKOTO_ID],
+      activeOperatorIds: inManufacture ? [] : [MAKOTO_ID],
+      ownedOperators: roster,
+      idleFillOperators,
+    });
+    const assigned = result.fallbackOperatorsBySelectionKeyByGroup.recycle["recycle:0"] || [];
+    assert.equal(assigned.some((operator) => operator.charId === AIGIS_ID), inManufacture,
+      "最终回收站补位应按结城理的工作设施判断挂件");
+  }
+  const controlSearch = buildRiicAutomaticRoomGroupSelections({
+    groups: [{ id: "recycle", facility: "recycle", candidateProduct: "all" }],
+    candidateStatesByGroupId: {
+      recycle: { status: "ready", cohorts: [{ id: "recycle", teamCount: 1, candidates: [recycleCandidate] }] },
+    },
+    controlCenterOperatorIds: [MAKOTO_ID],
+    ownedOperators: roster,
+    idleFillOperators,
+  });
+  const controlSearchIds = Object.values(controlSearch.fallbackOperatorIdBySlotKeyByGroup.recycle || {});
+  assert.ok(controlSearchIds.length === 2 && controlSearchIds.includes(RECYCLE_FILL_ID) && !controlSearchIds.includes(AIGIS_ID),
+    "自动选人时结城理在控制中枢应使用普通补位，而不是触发埃癸斯挂件");
   const hangerPriorities = hangerOrder.map((candidate) => candidate.roomPriority);
   assert.deepEqual(
     hangerPriorities,

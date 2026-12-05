@@ -2701,6 +2701,19 @@ function cloneRiicAutomaticScheduleWorkerInput(value) {
   return JSON.parse(JSON.stringify(toRaw(value)));
 }
 
+function getRiicSchedulingLayoutData() {
+  return {
+    ...activeLayoutFacilityCounts.value,
+    supportRoomCapacities: {
+      processing: Number(riicStaticRoomCapacityByType.value.processing || 0),
+      training: Math.min(
+        scheduleExecutionSettings.trainingRoomOperatorCount,
+        Number(riicStaticRoomCapacityByType.value.training || 0),
+      ),
+    },
+  };
+}
+
 function createRiicAutomaticScheduleWorkerInput(searchConfig) {
   const fiammettaRecovery = {
     ...fiammettaRecoveryConfig.value,
@@ -2714,7 +2727,7 @@ function createRiicAutomaticScheduleWorkerInput(searchConfig) {
     controlCenterOperatorIds: [...controlCenterSelectedOperatorIds.value],
     controlCenterState: controlCenterRoleState.value,
     controlCenterRuntimeContext: controlCenterRuntimeContext.value,
-    layoutData: activeLayoutFacilityCounts.value,
+    layoutData: getRiicSchedulingLayoutData(),
     selectionBeamLimit: searchConfig.selectionBeamLimit,
     selectionOptionLimit: searchConfig.selectionOptionLimit,
     selectionRepresentativeLimit: searchConfig.selectionRepresentativeLimit,
@@ -2776,7 +2789,7 @@ function createRiicTrainingRecommendationWorkerInput(searchConfig) {
     shiftMode: confirmedLayoutPlan.value?.shiftMode,
     twoShiftRotationMode: twoShiftRotationMode.value,
     operatorNameToCharId: Object.fromEntries(operatorNameToCharId),
-    layoutData: activeLayoutFacilityCounts.value,
+    layoutData: getRiicSchedulingLayoutData(),
     idealTrainingRaritySelection: idealTrainingRaritySelection.value,
     forceSkipFalse: true,
     controlRoomGroup: controlScheduleRoomGroup.value,

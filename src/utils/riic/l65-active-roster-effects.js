@@ -75,6 +75,10 @@ function getScopedActiveOperatorIds(activeOperatorIdsByScope, scope) {
       : Object.entries(activeOperatorIdsByScope || {});
   const roomType = normalizeOperatorId(scope?.roomType);
   const product = normalizeOperatorId(scope?.product) || "all";
+  const exactEntry = entries.find(([scopeKey]) => scopeKey === key);
+  if (exactEntry) {
+    return Array.isArray(exactEntry[1]) ? exactEntry[1] : [];
+  }
   const scopedEntries = entries.filter(([scopeKey]) =>
     product === "all"
       ? scopeKey.startsWith(`${roomType}:`)
@@ -124,6 +128,16 @@ export function getRiicActiveRosterCandidatePriority({
         runtimeRule.ownerId === rule.triggerOperatorId &&
         runtimeRule.tag === rule.tag,
     );
+    if (
+      activeOperatorIdsByScope &&
+      matchingRuntimeRules.length &&
+      !matchingRuntimeRules.some((runtimeRule) =>
+        getScopedActiveOperatorIds(activeOperatorIdsByScope, runtimeRule)
+          .includes(rule.triggerOperatorId),
+      )
+    ) {
+      continue;
+    }
     const maximumOperatorCount = matchingRuntimeRules.length
       ? Math.min(
           ...matchingRuntimeRules.map(
@@ -439,7 +453,7 @@ export function buildRiicActiveOperatorIdsByScopeForStateIndexes({
         .filter((index) => Number.isInteger(index) && index >= 0),
     ),
   ];
-  const operatorIdsByScope = new Map();
+  const scopedEntries = [];
 
   for (const entry of selectedEntries || []) {
     const entryStateIndexes = Array.isArray(entry?.activeStateIndexes)
@@ -447,13 +461,6 @@ export function buildRiicActiveOperatorIdsByScopeForStateIndexes({
       : Array.isArray(entry?.stateIndexes)
         ? entry.stateIndexes
         : getRiicFiammettaTeamStateIndexes(entry?.cohort, entry?.teamIndex);
-    if (
-      targetStateIndexes.length > 0 &&
-      !targetStateIndexes.some((index) => entryStateIndexes.includes(index))
-    ) {
-      continue;
-    }
-
     const scope =
       entry?.candidate?.candidateScope ||
       entry?.candidate?.scope ||
@@ -466,22 +473,47 @@ export function buildRiicActiveOperatorIdsByScopeForStateIndexes({
       continue;
     }
 
-    const operatorIds = operatorIdsByScope.get(scopeKey) || new Set();
-    for (const operatorId of
-      entry?.operatorIds || entry?.candidate?.operatorIds || []) {
-      const normalizedId = normalizeOperatorId(operatorId);
-      if (normalizedId) {
-        operatorIds.add(normalizedId);
-      }
-    }
-    operatorIdsByScope.set(scopeKey, operatorIds);
+    scopedEntries.push({
+      scope,
+      entryStateIndexes,
+      operatorIds: (entry?.operatorIds || entry?.candidate?.operatorIds || [])
+        .map(normalizeOperatorId)
+        .filter(Boolean),
+    });
   }
-
+  const scopes = new Map();
+  for (const scope of [
+    ...scopedEntries.map((entry) => entry.scope),
+    ...RIIC_ACTIVE_ROSTER_RUNTIME_RULES,
+    ...RIIC_ACTIVE_ROSTER_RUNTIME_RULES.map((rule) => rule.sourceScope).filter(
+      Boolean,
+    ),
+  ]) {
+    const key = getActiveRosterScopeKey(scope);
+    if (key) {
+      scopes.set(key, scope);
+    }
+  }
   return Object.fromEntries(
-    [...operatorIdsByScope].map(([scopeKey, operatorIds]) => [
-      scopeKey,
-      [...operatorIds],
-    ]),
+    [...scopes].map(([scopeKey, scope]) => {
+      const matchingEntries = scopedEntries.filter((entry) =>
+        riicActiveRosterScopeMatches(scope, entry.scope),
+      );
+      const idsForState = (stateIndex) =>
+        new Set(
+          matchingEntries
+            .filter((entry) =>
+              stateIndex === null || entry.entryStateIndexes.includes(stateIndex),
+            )
+            .flatMap((entry) => entry.operatorIds),
+        );
+      const stateSets = (targetStateIndexes.length ? targetStateIndexes : [null])
+        .map(idsForState);
+      return [
+        scopeKey,
+        [...stateSets[0]].filter((id) => stateSets.every((ids) => ids.has(id))),
+      ];
+    }),
   );
 }
 
@@ -885,7 +917,7 @@ function getActivePlanSelectionAtHour(selection, hour) {
   };
 }
 
-function createPlanRosterStates({ plan, controlCenterSegments }) {
+export function createRiicPlanRosterStates({ plan, controlCenterSegments }) {
   const cycleHours = getPlanCycleHours(plan, controlCenterSegments);
   const boundaries = getPlanTimelineBoundaries(
     plan,
@@ -1244,11 +1276,8 @@ export function evaluateRiicActiveRosterPlanEffects({
   plan,
   ownedOperators = [],
   controlCenterSegments = [],
+  states = createRiicPlanRosterStates({ plan, controlCenterSegments }),
 } = {}) {
-  const states = createPlanRosterStates({
-    plan,
-    controlCenterSegments,
-  });
   const result = getActiveRuleApplications({
     states,
     rosterById: getRosterById(ownedOperators),

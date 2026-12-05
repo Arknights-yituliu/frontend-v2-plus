@@ -13,6 +13,7 @@ import {
 import {
   buildRiicActiveOperatorIdsByStateIndex,
   buildRiicActiveOperatorIdsBySelectionKey,
+  buildRiicActiveOperatorIdsByScopeForStateIndexes,
 } from "./l65-active-roster-effects.js";
 import { getRiicReservedDormitorySupportOperatorIds } from "./l30-rules.js";
 
@@ -422,6 +423,16 @@ export function buildRiicTailFillResult({
       baseActiveOperatorIdsByStateIndex:
         buildRiicActiveOperatorIdsByStateIndex(controlCenterSegments),
     });
+  const allSelectedEntries = [...selectedEntriesByGroupId.values()].flat();
+  const activeOperatorIdsByScopeBySelectionKey = Object.fromEntries(
+    allSelectedEntries.map((entry) => [
+      `${entry.groupId}:${entry.selectionKey}`,
+      buildRiicActiveOperatorIdsByScopeForStateIndexes({
+        selectedEntries: allSelectedEntries,
+        stateIndexes: getRiicFiammettaTeamStateIndexes(entry.cohort, entry.teamIndex),
+      }),
+    ]),
+  );
 
   for (const group of planningGroups) {
     const state = candidateStatesByGroupId[group.id];
@@ -443,6 +454,7 @@ export function buildRiicTailFillResult({
       ownedOperators,
       activeOperatorIds: extraActiveOperatorIds,
       activeOperatorIdsBySelectionKey,
+      activeOperatorIdsByScopeBySelectionKey,
       preferredOperatorIdBySlotKey:
         nextFallbackOperatorIdBySlotKeyByGroup[group.id] || {},
       excludedOperatorIds: [
