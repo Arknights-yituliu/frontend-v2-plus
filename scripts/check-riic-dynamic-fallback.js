@@ -26,6 +26,7 @@ try {
   } = await vite.ssrLoadModule("/src/utils/riic/l70-automatic-room-selection.js");
   const {
     buildRiicTailFillResult,
+    getRiicIdleFillOperators,
   } = await vite.ssrLoadModule("/src/utils/riic/l71-idle-fill.js");
   const {
     getRiicRoomGroupStaffingRequirement,
@@ -564,7 +565,7 @@ try {
     );
   }
 
-  const automaticCrossSelection = buildRiicAutomaticRoomGroupSelections({
+  const automaticCrossInput = {
     groups: [
       {
         id: "automatic-manufacture",
@@ -636,12 +637,205 @@ try {
     selectionRepresentativeLimit: 8,
     fallbackPlanLimit: 4,
     collectPlanningDebug: true,
-  });
+  };
+  const automaticCrossSelection = buildRiicAutomaticRoomGroupSelections(automaticCrossInput);
   assert.deepEqual(automaticCrossSelection.unavailableGroups, []);
   assert.equal(
     automaticCrossSelection.debug.bestPlan.activeRosterEffects.rankingBonus,
     15,
   );
+  assert.equal(
+    automaticCrossSelection.debug.bestPlan.baseRankingValue,
+    35,
+    "候选基础分只包含结城理和埃癸斯各自的基础效率",
+  );
+  assert.equal(
+    automaticCrossSelection.debug.bestPlan.rankingValue,
+    50,
+    "跨设施联动只由整表在岗效果计分一次",
+  );
+  for (const [ordinaryBonus, expectedId] of [
+    [26, "ordinary-power"],
+    [24, "char_4218_aigis"],
+  ]) {
+    const competingInput = structuredClone(automaticCrossInput);
+    competingInput.candidateStatesByGroupId["automatic-power"].cohorts[0].candidates.push({
+      key: "ordinary-power",
+      candidateScope: { roomType: "power", product: "all" },
+      operatorIds: ["ordinary-power"],
+      corePercent: 100 + ordinaryBonus,
+      localBonusPercent: ordinaryBonus,
+      fallback: { count: 0, candidateOperators: [] },
+    });
+    const selected = buildRiicAutomaticRoomGroupSelections(competingInput);
+    assert.deepEqual(
+      selected.selectedRoomTeams.find((team) => team.groupId === "automatic-power")?.operatorIds,
+      [expectedId],
+      "比较实际联动后，应选整体评分更高的发电站候选",
+    );
+  }
+  for (const [hasRoom, idleRoster, capacities, expectedId] of [
+    [false, seesRoster, null, "ordinary-power"],
+    [true, seesRoster.slice(0, 2), null, "ordinary-power"],
+    [true, seesRoster, { processing: 0, training: 0 }, "ordinary-power"],
+    [true, seesRoster, { processing: 0, training: 1 }, "char_4218_aigis"],
+    [true, seesRoster, null, "char_4218_aigis"],
+  ]) {
+    const competingInput = structuredClone(automaticCrossInput);
+    competingInput.layoutData = {
+      facilities: hasRoom ? [{ facilityType: "processing", stationLevel: 3 }] : [],
+      ...(capacities ? { supportRoomCapacities: capacities } : {}),
+    };
+    competingInput.idleFillOperators = getRiicIdleFillOperators({ roster: idleRoster });
+    competingInput.candidateStatesByGroupId["automatic-power"].cohorts[0].candidates.push({
+      key: "ordinary-power",
+      candidateScope: { roomType: "power", product: "all" },
+      operatorIds: ["ordinary-power"],
+      corePercent: 126,
+      localBonusPercent: 26,
+      fallback: { count: 0, candidateOperators: [] },
+    });
+    const selected = buildRiicAutomaticRoomGroupSelections(competingInput);
+    assert.deepEqual(
+      selected.selectedRoomTeams.find((team) => team.groupId === "automatic-power")?.operatorIds,
+      [expectedId],
+      "只有存在空闲挂件和辅助设施时才预估额外停靠收益",
+    );
+  }
+  const twoParkingSlots = buildRiicAutomaticRoomGroupSelections({
+    ...automaticCrossInput,
+    layoutData: { supportRoomCapacities: { processing: 0, training: 2 } },
+    idleFillOperators: getRiicIdleFillOperators({ roster: seesRoster }),
+  });
+  assert.equal(twoParkingSlots.debug.bestPlan.rankingValue, 55,
+    "两个训练位的预计收益不能把一名已选挂件的 5 点优先级翻倍");
+  const fullHangerInput = structuredClone(automaticCrossInput);
+  fullHangerInput.layoutData = {
+    facilities: [{ facilityType: "processing", stationLevel: 3 }],
+  };
+  fullHangerInput.idleFillOperators = getRiicIdleFillOperators({ roster: seesRoster });
+  fullHangerInput.controlCenterOperatorIds = ["char_4219_yukari", "char_4220_kormr"];
+  fullHangerInput.controlCenterSegments = [
+    { index: 0, durationHours: 12, operatorIds: fullHangerInput.controlCenterOperatorIds },
+    { index: 1, durationHours: 12, operatorIds: [] },
+  ];
+  const fullHangerSelection = buildRiicAutomaticRoomGroupSelections(fullHangerInput);
+  assert.equal(
+    fullHangerSelection.debug.bestPlan.baseRankingValue,
+    35,
+    "在岗挂件已达到上限时不应再预估额外停靠收益",
+  );
+  const partlyBusyInput = structuredClone(automaticCrossInput);
+  partlyBusyInput.layoutData = {
+    facilities: [{ facilityType: "processing", stationLevel: 3 }],
+  };
+  partlyBusyInput.idleFillOperators = getRiicIdleFillOperators({ roster: seesRoster.slice(0, 3) });
+  partlyBusyInput.controlCenterOperatorIds = ["char_4219_yukari"];
+  partlyBusyInput.controlCenterSegments = [
+    { index: 0, durationHours: 12, operatorIds: ["char_4219_yukari"] },
+    { index: 1, durationHours: 12, operatorIds: [] },
+  ];
+  for (const state of Object.values(partlyBusyInput.candidateStatesByGroupId)) {
+    state.cohorts[0].rotationSegments[1].activeTeamIndexes = [0];
+  }
+  partlyBusyInput.candidateStatesByGroupId["automatic-power"].cohorts[0].candidates.push({
+    key: "ordinary-power",
+    candidateScope: { roomType: "power", product: "all" },
+    operatorIds: ["ordinary-power"],
+    corePercent: 126,
+    localBonusPercent: 26,
+    fallback: { count: 0, candidateOperators: [] },
+  });
+  const partlyBusySelection = buildRiicAutomaticRoomGroupSelections(partlyBusyInput);
+  assert.deepEqual(
+    partlyBusySelection.selectedRoomTeams.find((team) => team.groupId === "automatic-power")?.operatorIds,
+    ["ordinary-power"],
+    "挂件在任一重叠状态工作时，不能预估为整个班次都可停靠",
+  );
+  const reservedSupportInput = structuredClone(automaticCrossInput);
+  reservedSupportInput.layoutData = {
+    facilities: [{ facilityType: "processing", stationLevel: 3 }],
+    supportRoomCapacities: { processing: 1, training: 0 },
+  };
+  reservedSupportInput.ownedOperators.push(
+    { charId: "char_4212_nasti", name: "娜斯提", elite: 2, level: 1 },
+    { charId: "char_202_demkni", name: "塞雷娅", elite: 0, level: 1 },
+  );
+  reservedSupportInput.idleFillOperators = getRiicIdleFillOperators({
+    roster: reservedSupportInput.ownedOperators,
+  });
+  reservedSupportInput.candidateStatesByGroupId["automatic-manufacture"].cohorts[0]
+    .candidates[0].operatorIds.push("char_4212_nasti");
+  const reservedSupportSelection = buildRiicAutomaticRoomGroupSelections(reservedSupportInput);
+  assert.equal(
+    reservedSupportSelection.debug.bestPlan.baseRankingValue,
+    35,
+    "加工站已为塞雷娅预留且训练室关闭时，不应预估额外停靠收益",
+  );
+
+  const laterSelectedHangerInput = structuredClone(automaticCrossInput);
+  laterSelectedHangerInput.layoutData = {
+    facilities: [{ facilityType: "processing", stationLevel: 3 }],
+    supportRoomCapacities: { processing: 1, training: 0 },
+  };
+  laterSelectedHangerInput.idleFillOperators = getRiicIdleFillOperators({
+    roster: seesRoster.slice(0, 3),
+  });
+  laterSelectedHangerInput.groups.push({
+    id: "other-power", facility: "power", candidateProduct: "all",
+  });
+  laterSelectedHangerInput.candidateStatesByGroupId["other-power"] = {
+    status: "ready",
+    cohorts: [{
+      id: "other-power:0", teamCount: 1,
+      rotationSegments: [
+        { durationHours: 12, activeTeamIndexes: [0] },
+        { durationHours: 12, activeTeamIndexes: [1] },
+      ],
+      candidates: [{
+        key: "yukari", candidateScope: { roomType: "power", product: "all" },
+        operatorIds: ["char_4219_yukari"], corePercent: 110,
+        localBonusPercent: 10, fallback: { count: 0, candidateOperators: [] },
+      }],
+    }],
+  };
+  const laterSelectedHanger = buildRiicAutomaticRoomGroupSelections(laterSelectedHangerInput);
+  const powerStage = laterSelectedHanger.debug.selectionDiagnostics.find(
+    (stage) => stage.groupId === "automatic-power",
+  );
+  assert.equal(powerStage.selected.planRankingValue, 55,
+    "搜索时保留 S.E.E.S. 的 5 点选人优先级，埃癸斯的发电加成只结算一次");
+  assert.equal(laterSelectedHanger.debug.bestPlan.baseRankingValue, 45);
+  assert.equal(laterSelectedHanger.debug.bestPlan.rankingValue, 65,
+    "预计挂件进入生产设施后，不应重复计算停靠收益");
+
+  const laterReservedSupportInput = structuredClone(laterSelectedHangerInput);
+  laterReservedSupportInput.groups[2].facility = "manufacture";
+  laterReservedSupportInput.candidateStatesByGroupId["other-power"].cohorts[0].candidates[0] = {
+    key: "nasti", candidateScope: { roomType: "manufacture", product: "experience" },
+    operatorIds: ["char_4212_nasti"], corePercent: 110,
+    localBonusPercent: 10, fallback: { count: 0, candidateOperators: [] },
+  };
+  laterReservedSupportInput.ownedOperators.push(
+    { charId: "char_4212_nasti", name: "娜斯提", elite: 2, level: 1 },
+    { charId: "char_202_demkni", name: "塞雷娅", elite: 0, level: 1 },
+  );
+  const laterReservedSupport = buildRiicAutomaticRoomGroupSelections(laterReservedSupportInput);
+  assert.equal(laterReservedSupport.debug.bestPlan.rankingValue, 60,
+    "后续选人预留了唯一辅助设施位置后，应撤销之前预计的停靠收益");
+
+  const fullCycleHangerInput = structuredClone(automaticCrossInput);
+  fullCycleHangerInput.layoutData = laterSelectedHangerInput.layoutData;
+  fullCycleHangerInput.idleFillOperators = getRiicIdleFillOperators({
+    roster: seesRoster.slice(0, 3),
+  });
+  for (const state of Object.values(fullCycleHangerInput.candidateStatesByGroupId)) {
+    state.cohorts[0].rotationSegments[1].activeTeamIndexes = [0];
+  }
+  const fullCycleHanger = buildRiicAutomaticRoomGroupSelections(fullCycleHangerInput);
+  assert.equal(fullCycleHanger.debug.bestPlan.baseRankingValue, 35);
+  assert.equal(fullCycleHanger.debug.bestPlan.rankingValue, 52.5,
+    "挂件只能停靠一个状态时，全天班次只应获得半天的平均收益");
 
   const lowRankActiveRosterOwners = createRiicRoomGroupFallbackPlanAlternatives({
     selectedEntries: [

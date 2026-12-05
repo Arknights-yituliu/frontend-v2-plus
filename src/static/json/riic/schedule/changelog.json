@@ -14,7 +14,7 @@
     },
     "assembler": {
       "label": "组装器",
-      "version": "v20261203.0832"
+      "version": "v20261205.1423"
     },
     "yield": {
       "label": "收益计算器",
@@ -26,6 +26,39 @@
     }
   },
   "entries": [
+    {
+      "date": "2026-12-05",
+      "version": "v20261205.1423",
+      "items": [
+        {
+          "module": "组装器",
+          "type": "fix",
+          "level": 4,
+          "description": "修复自动排班重复计算部分跨设施联动加成的问题，按实际收益比较候选班组",
+          "authors": [
+            "Nspace-U"
+          ]
+        },
+        {
+          "module": "组装器",
+          "type": "fix",
+          "level": 4,
+          "description": "修复自动选人和补位时挂件联动条件判断不准确的问题，按干员所在设施、产物和班次判断是否生效",
+          "authors": [
+            "Nspace-U"
+          ]
+        },
+        {
+          "module": "组装器",
+          "type": "update",
+          "level": 4,
+          "description": "自动排班预估挂件收益时，考虑空闲干员、加工站和训练室可用位置及实际停靠时长",
+          "authors": [
+            "Nspace-U"
+          ]
+        }
+      ]
+    },
     {
       "date": "2026-12-03",
       "version": "v20261203.0832",

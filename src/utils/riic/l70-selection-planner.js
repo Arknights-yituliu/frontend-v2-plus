@@ -47,6 +47,12 @@ function comparePlans(left, right) {
     return durationWeightedDifference;
   }
 
+  const selectionPriorityDifference =
+    Number(right.selectionPriority || 0) - Number(left.selectionPriority || 0);
+  if (selectionPriorityDifference !== 0) {
+    return selectionPriorityDifference;
+  }
+
   return left.key.localeCompare(right.key, "en");
 }
 
@@ -447,6 +453,8 @@ function createNextPlan(
     key: planKey,
     baseRankingValue,
     rankingValue: baseRankingValue,
+    selectionPriority:
+      Number(plan.selectionPriority || 0) + Number(option.selectionPriority || 0),
     durationWeightedValue:
       Number(plan.durationWeightedValue || 0) + Number(option.durationWeightedValue || 0),
     unmetUpgradeRequirementCount,
