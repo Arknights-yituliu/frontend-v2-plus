@@ -11,6 +11,9 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue
  *
  * series 的 group 是图例单位、key 是数据单元：同一 group 的多条 series 在曲线上合并求和，
  * tooltip 仍可按 key 分项（见 docs/output-standard.md §10）。
+ *
+ * metric 固定图表的度量轴（damage＝伤害、hits＝攻击段数），不提供切换：一个 TAG 只关心本 TAG
+ * 的那一轴（决战歼灭只看伤害、次数对策只看段数），另一轴在时间轴上常为 0，切过去没有意义。
  */
 
 const props = defineProps({
@@ -22,7 +25,8 @@ const props = defineProps({
 /* ---------------------------------------------------------------- 情形与控件 */
 
 const scenarioId = ref(props.calc?.scenarios?.[0]?.id ?? "default");
-const metric = ref(props.calc?.metric === "hits" ? "hits" : "damage");
+// 度量轴由成员 metric 固定（damage | hits），页面上不再给切换按钮
+const metric = computed(() => (props.calc?.metric === "hits" ? "hits" : "damage"));
 const view = ref("cumulative"); // cumulative | single
 
 const scenario = computed(() => {
@@ -53,7 +57,6 @@ watch(
   () => props.calc,
   () => {
     scenarioId.value = props.calc?.scenarios?.[0]?.id ?? "default";
-    metric.value = props.calc?.metric === "hits" ? "hits" : "damage";
   }
 );
 
@@ -142,7 +145,7 @@ function themeColors() {
 
 // group → { points: [[frame, value]], desc, role, tier, keys }
 function buildSeries(sc) {
-  const metricKey = metric.value; // damage | hits
+  const metricKey = metric.value; // damage | hits（由 calc.metric 固定）
   const groups = new Map();
   const usedByRole = new Map(); // role → 已分配的图例数（决定取第几档色）
   for (const s of sc.series || []) {
@@ -254,7 +257,7 @@ function chartOption(sc) {
     },
     yAxis: {
       type: "value",
-      // 轴含义由上方按钮承担（累计/单次 × 伤害/段数）；轴上不再写单位
+      // 轴含义由 calc.metric 固定（伤害或攻击段数），「累计/单次」只换视图；轴上不写单位
       axisLine: { show: false },
       axisLabel: { color: c.subText, fontSize: 10 },
       splitLine: { lineStyle: { color: c.axis, type: "dashed" } },
@@ -334,11 +337,8 @@ const chartUnavailable = computed(() => hasTimeline.value && !timelineError.valu
     </div>
 
     <template v-if="hasTimeline">
+      <!-- 纵轴含义由 calc.metric 固定（伤害／攻击段数），只保留「累计／单次」视图切换 -->
       <div class="bcf-calc-toolbar">
-        <div class="bcf-calc-seg">
-          <button type="button" :class="{ 'is-active': metric === 'damage' }" @click="metric = 'damage'">伤害</button>
-          <button type="button" :class="{ 'is-active': metric === 'hits' }" @click="metric = 'hits'">攻击段数</button>
-        </div>
         <div class="bcf-calc-seg">
           <button type="button" :class="{ 'is-active': view === 'cumulative' }" @click="view = 'cumulative'">
             {{ metric === "hits" ? "累计段数" : "累计伤害" }}
