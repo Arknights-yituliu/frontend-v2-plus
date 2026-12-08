@@ -889,6 +889,7 @@ const SENTINEL_INTERSECT = {
 
 <template>
   <div class="bcf-page" @click="onTermClick">
+  <!--
     <div class="bcf-topbar">
       <a
         class="bcf-github"
@@ -901,6 +902,7 @@ const SENTINEL_INTERSECT = {
         <span>GitHub 仓库</span>
       </a>
     </div>
+  -->
     <header class="bcf-header">
       <p class="bcf-description">
         按官方设定 TAG 与玩家体感 TAG 快速筛选干员。多选 TAG 时取「同时满足」的交集；选中 TAG 后还能用子 TAG 进一步收窄，子 TAG
