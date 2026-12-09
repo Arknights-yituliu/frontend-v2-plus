@@ -89,6 +89,19 @@ const chartEl = ref(null);
 let chart = null;
 let themeObserver = null;
 
+// tooltip 的最大宽度 = 图表当前宽度（图表撑满详情卡正文，天然「匹配 ECharts」），
+// 上下限兜住窄屏与超宽屏。图表 resize 时 renderChart 会重设 option，宽度随之更新。
+const TOOLTIP_MIN_WIDTH_PX = 240;
+const TOOLTIP_GUTTER_PX = 24;
+
+function chartTooltipMaxWidth() {
+  const w = chartEl.value?.clientWidth || 0;
+  return w ? Math.max(TOOLTIP_MIN_WIDTH_PX, w - TOOLTIP_GUTTER_PX) : 480;
+}
+
+// 最近一次写进 tooltip extraCssText 的宽度，供 resize 时判断是否需要重设 option
+let lastTooltipWidth = 0;
+
 // 图例配色：**按伤害类型取色**，不按图例出现顺序。
 // 同一张图上同一种伤害类型出现多次时（逻各斯两条凋亡、荒芜拉普兰德三条法术……），
 // 第 2/3 个取同色相的变体档位并用虚线区分——跨干员仍然是「物理=橙、法术=紫」。
@@ -208,6 +221,14 @@ function chartOption(sc) {
       symbolSize: cumulative ? 4 : 6,
       lineStyle: { width: 2, color, type: dashed ? "dashed" : "solid" },
       itemStyle: { color },
+      // 默认 emphasis 会放大符号（scale）并把线加粗（bolder），快速掠点时反复触发，观感即闪烁；
+      // 这里把高亮态钉回常态，只靠 tooltip 传达当前点
+      emphasis: {
+        scale: false,
+        lineStyle: { width: 2, color, type: dashed ? "dashed" : "solid" },
+        itemStyle: { color },
+        label: { show: false },
+      },
       label: { show: false },
       data: pts,
       z: 3,
@@ -230,6 +251,16 @@ function chartOption(sc) {
     },
     tooltip: {
       trigger: "axis",
+      // CDN 版 ECharts 5.0.0 未显式配置 appendToBody 时 tooltip 落在图表容器内
+      // （Model.get 第二参是 ignoreParent，不是默认值），会被详情卡的 overflow 裁掉，
+      // 且撑出容器横向溢出 → ResizeObserver.resize → 重绘的反馈循环。挂到 body 并限定在图表矩形内。
+      appendToBody: true,
+      confine: true,
+      // 换点重新定位时不做淡入淡出，避免快速掠点时闪
+      transitionDuration: 0,
+      // ECharts 给 tooltip 内联 white-space:nowrap（extraCssText 是最后写入的一段样式，可覆盖它），
+      // 长图例名 + 长描述会把卡片撑出屏幕；改为按图表宽度换行。
+      extraCssText: `white-space:normal;word-break:break-word;max-width:${chartTooltipMaxWidth()}px;box-sizing:border-box;`,
       backgroundColor: c.tooltipBg,
       borderColor: c.tooltipBorder,
       textStyle: { color: c.text, fontSize: 12 },
@@ -285,10 +316,57 @@ function renderChart() {
   }
   chart.setOption(chartOption(sc), { notMerge: true });
   chart.resize();
+  lastTooltipWidth = chartTooltipMaxWidth();
+}
+
+// 图表宽度变化（窗口缩放、详情卡加宽）时，tooltip 的 max-width 也要跟着变：
+// renderChart 取 chartEl 的当前宽度重设 option 里的 extraCssText。
+// setOption 只在宽度真的变了才做（ResizeObserver 在拖拽缩放时会连续触发）。
+function handleChartResize() {
+  if (!chart) return;
+  chart.resize();
+  const w = chartTooltipMaxWidth();
+  if (w === lastTooltipWidth) return;
+  lastTooltipWidth = w;
+  const sc = timelineScenario.value;
+  if (sc) chart.setOption(chartOption(sc), { notMerge: true });
 }
 
 watch([timelineScenario, metric, view], () => nextTick(renderChart));
 watch(timeline, () => nextTick(renderChart));
+
+/* ---------------------------------------------------------------- tooltip 兜底隐藏
+
+   ECharts 只在收到 zrender 的 globalout 事件时才收起 axis tooltip；某些条件下的 pointer 行为会让
+   这次 globalout 丢失（例如指针一步跳到详情卡遮罩上），而 axisPointer 的 tooltip 是「粘滞」的——
+   没有 leave 就一直钉在卡上。所以这里不依赖 ECharts 的事件，直接看鼠标是否还在图表矩形内：
+   不在就主动 dispatchAction hideTip。mouseleave 在图表容器上可靠触发（已实测），且检查点判断
+   只处理「确实已离开」的情况，不影响图表内的正常悬停。 */
+
+let chartHovered = false;
+let hideTipBoundaryRaf = 0;
+
+// 鼠标离开图表矩形时的兜底收起。chartHovered 由 mouseenter/mouseleave 维护，rAF 回调里再判一次，
+// 以免「leave 后立刻 enter」时误收起。hideTip 是幂等的，重复调用无害。
+function hideTipIfOutside() {
+  hideTipBoundaryRaf = 0;
+  if (chartHovered || !chart) return;
+  chart.dispatchAction({ type: "hideTip" });
+}
+
+function onChartEnter() {
+  chartHovered = true;
+  if (hideTipBoundaryRaf) {
+    cancelAnimationFrame(hideTipBoundaryRaf);
+    hideTipBoundaryRaf = 0;
+  }
+}
+
+function onChartLeave() {
+  chartHovered = false;
+  // 等一帧：若指针实际上是移到了另一个图表内部元素（嵌套时），可能紧跟一个 mouseenter
+  if (!hideTipBoundaryRaf) hideTipBoundaryRaf = requestAnimationFrame(hideTipIfOutside);
+}
 
 let resizeObserver = null;
 
@@ -298,15 +376,22 @@ async function init() {
   if (timelineScenario.value && chartEl.value) {
     renderChart();
     if (typeof ResizeObserver !== "undefined") {
-      resizeObserver = new ResizeObserver(() => chart?.resize());
+      resizeObserver = new ResizeObserver(() => handleChartResize());
       resizeObserver.observe(chartEl.value);
     }
+    chartEl.value.addEventListener("mouseenter", onChartEnter);
+    chartEl.value.addEventListener("mouseleave", onChartLeave);
   }
 }
 
 init();
 
 onBeforeUnmount(() => {
+  if (chartEl.value) {
+    chartEl.value.removeEventListener("mouseenter", onChartEnter);
+    chartEl.value.removeEventListener("mouseleave", onChartLeave);
+  }
+  if (hideTipBoundaryRaf) cancelAnimationFrame(hideTipBoundaryRaf);
   themeObserver?.disconnect();
   resizeObserver?.disconnect();
   chart?.dispose();
@@ -462,6 +547,14 @@ const chartUnavailable = computed(() => hasTimeline.value && !timelineError.valu
   width: 100%;
   height: 260px;
   min-height: 240px;
+}
+
+/* 手机竖屏：详情卡几乎占满屏宽，260px 高的图在正文区里过高，压到 200px */
+@media (max-width: 700px) {
+  .bcf-calc-chart {
+    height: 200px;
+    min-height: 180px;
+  }
 }
 
 .bcf-calc-error {

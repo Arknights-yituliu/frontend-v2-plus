@@ -64,8 +64,18 @@ const criteriaOpen = ref(false);
 const criteriaTarget = ref(null);
 
 function openCriteria(tagId, group, value) {
+  tipOpenKey.value = "";
   criteriaTarget.value = tagId ? (group != null ? { tagId, group, value } : { tagId }) : null;
   criteriaOpen.value = true;
+}
+
+// 玩家体感 TAG 浮卡同一时刻只开一张：三处 v-tooltip 受控绑定到同一个 key，
+// 任一浮卡打开（含 hover）即把其它浮卡收起。close-delay 见模板。
+const tipOpenKey = ref("");
+
+function setTipOpen(key, open) {
+  if (open) tipOpenKey.value = key;
+  else if (tipOpenKey.value === key) tipOpenKey.value = "";
 }
 
 /* ---------------------------------------------------------------- 移动端固钉按钮（≤700px 显示）
@@ -357,6 +367,13 @@ watch(q, (value) => applyFilterQ(value));
 const selTags = ref(new Set());
 const selSubs = ref(new Map()); // tagId -> Set(subKey)
 const openGroups = ref({ official: true, player: true });
+
+// 浮卡 key 的清理：分组折叠用 v-show（隐藏元素可能收不到 mouseleave），取消选中会让子 TAG 面板整块卸载；
+// 不清理会把 key 残留指向已隐藏/已卸载的 chip，重新挂载同一 chip 时会不经 hover 直接弹出浮卡。
+watch(openGroups, () => (tipOpenKey.value = ""), { deep: true });
+watch(selTags, (cur, prev) => {
+  if (cur.size < prev.size) tipOpenKey.value = "";
+});
 
 const p12Selected = computed(() => selTags.value.has("P12"));
 const selectedNonP12 = computed(() => [...selTags.value].filter((id) => id !== "P12"));
@@ -745,6 +762,9 @@ function onTermClick(event) {
     title: term.name,
     message: htmlStringToVNode(html),
     duration: 7000,
+    // 详情弹窗走 Vuetify v-dialog（z-index 2400），ElNotification 默认取 Element Plus 计数器（≈2001），
+    // 不显式抬高会被弹窗遮罩压暗
+    zIndex: 2600,
   });
 }
 
@@ -1008,7 +1028,20 @@ const SENTINEL_INTERSECT = {
           <v-expand-transition>
             <div v-show="openGroups.player" class="bcf-group-body">
               <div class="bcf-tags">
-                <v-tooltip v-for="t in playerTags" :key="t.id" location="top" max-width="380" content-class="bcf-tt" open-delay="150" interactive>
+                <v-tooltip
+                  v-for="t in playerTags"
+                  :key="t.id"
+                  class="bcf-tt-overlay"
+                  location="top"
+                  max-width="380"
+                  content-class="bcf-tt"
+                  open-delay="150"
+                  close-delay="300"
+                  interactive
+                  :eager="tipOpenKey === 'tag:' + t.id"
+                  :model-value="tipOpenKey === 'tag:' + t.id"
+                  @update:model-value="(v) => setTipOpen('tag:' + t.id, v)"
+                >
                   <template #activator="{ props: ttProps }">
                     <v-chip
                       v-bind="ttProps"
@@ -1044,7 +1077,19 @@ const SENTINEL_INTERSECT = {
             <div class="bcf-subhead">「{{ panel.tag.name }}」子 TAG（{{ panel.tag.id === "P12" ? "势力/用法分类多选取交集" : "多选取交集" }}；不选＝不限）</div>
             <div class="bcf-tags">
               <template v-for="item in panel.items" :key="item.key">
-                <v-tooltip v-if="panel.tag.source === 'player' && item.kind !== 'combo'" location="top" max-width="380" content-class="bcf-tt" open-delay="150" interactive>
+                <v-tooltip
+                  v-if="panel.tag.source === 'player' && item.kind !== 'combo'"
+                  class="bcf-tt-overlay"
+                  location="top"
+                  max-width="380"
+                  content-class="bcf-tt"
+                  open-delay="150"
+                  close-delay="300"
+                  interactive
+                  :eager="tipOpenKey === 'sub:' + panel.tag.id + '|' + item.key"
+                  :model-value="tipOpenKey === 'sub:' + panel.tag.id + '|' + item.key"
+                  @update:model-value="(v) => setTipOpen('sub:' + panel.tag.id + '|' + item.key, v)"
+                >
                   <template #activator="{ props: ttProps }">
                     <v-chip
                       v-bind="ttProps"
@@ -1081,7 +1126,19 @@ const SENTINEL_INTERSECT = {
 
         <div v-if="hasSelection" class="bcf-selected">
           <template v-for="id in [...selTags]" :key="'sel-' + id">
-            <v-tooltip v-if="tagById.get(id)?.source === 'player'" location="top" max-width="380" content-class="bcf-tt" open-delay="150" interactive>
+            <v-tooltip
+              v-if="tagById.get(id)?.source === 'player'"
+              class="bcf-tt-overlay"
+              location="top"
+              max-width="380"
+              content-class="bcf-tt"
+              open-delay="150"
+              close-delay="300"
+              interactive
+              :eager="tipOpenKey === 'sel:' + id"
+              :model-value="tipOpenKey === 'sel:' + id"
+              @update:model-value="(v) => setTipOpen('sel:' + id, v)"
+            >
               <template #activator="{ props: ttProps }">
                 <v-chip
                   v-bind="ttProps"
@@ -1168,7 +1225,9 @@ const SENTINEL_INTERSECT = {
 
       <div v-if="!resultOperators.length && !resultCombos.length" class="bcf-empty">没有同时满足全部所选条件的干员/组合。</div>
 
-      <v-dialog v-model="dialog" max-width="780">
+      <!-- 宽度跟屏幕走：每侧留 3vw；超宽屏（>约 1490px）上限 1400px；窄屏由 Vuetify 的
+           calc(100% - 48px) 兜底 -->
+      <v-dialog v-model="dialog" max-width="calc(min(100vw - 6vw, 1200px))" max-height="calc(100vh - 6vh)">
         <!-- link="false"：这里的 @click 只用于术语事件委托，卡片本身不是链接。
                      否则 Vuetify 会给卡片加 .v-card--link（cursor: pointer）与 v-ripple 点击特效 -->
         <v-card v-if="detail" class="bcf-dialog" :link="false" @click="onTermClick">
@@ -1710,7 +1769,7 @@ const SENTINEL_INTERSECT = {
   padding: 0;
   background: rgb(var(--v-theme-surface));
   color: rgb(var(--v-theme-on-surface));
-  max-height: 80vh;
+  max-height: 90vh;
 }
 
 .bcf-dialog-body {
@@ -2072,5 +2131,11 @@ const SENTINEL_INTERSECT = {
 .v-overlay__content.bcf-tt .bcf-tt-more:hover {
   background: rgba(143, 195, 255, 0.14);
   color: #ffffff;
+}
+
+/* 浮卡互斥时，旧卡不应以 300ms 淡出留在屏幕上（那会让两张卡短暂同时可见）。
+   卡片关闭的 300ms 由 close-delay 承担，这里只去掉离场动画，入场动画保留 */
+.bcf-tt-overlay .fade-transition-leave-active {
+  transition-duration: 0s !important;
 }
 </style>
