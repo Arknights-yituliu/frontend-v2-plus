@@ -38,6 +38,7 @@ a {
   color: #eeeeee;
   font-size: 48px;
   padding: 4px;
+  line-height: 1;
 }
 
 #poster_title_sub {
@@ -117,4 +118,20 @@ a {
   color: coral;
   font-size: 28px;
   font-weight: 600;
+}
+
+@media (max-width: 600px) {
+  #poster_title_main {
+    font-size: 36px;
+  }
+  #poster_update_time {
+    display: block;
+  }
+  .poster_block {
+    margin-left: 0;
+    width: 100%;
+  }
+  .poster_block:nth-child(even) {
+    margin-left: 0;
+  }
 }
