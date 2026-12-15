@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { eventCatalog, stageCandidates, setRequest } from '../src/utils/zootEventSet.js'
+import { eventSchedule, eventCountdown, eventCatalog, stageCandidates, setRequest } from '../src/utils/zootEventSet.js'
 
 const level = (stage_id, cat_three) => ({ stage_id, cat_three, cat_two: stage_id.split('_')[0] })
 const levels = [
@@ -8,6 +8,20 @@ const levels = [
   level('act47side_01', 'UR-1'), level('act47side_ex01', 'UR-EX-1'),
   level('act55side_s01', 'TL-S-1'), level('act55side_s01#f#', 'TL-S-1'),
 ]
+const switchTime = Date.parse('2026-12-16T04:00:00+08:00')
+const rerunEnd = Date.parse('2026-12-26T04:00:00+08:00')
+const schedule = eventSchedule()
+assert.equal(eventCountdown(schedule, switchTime - 1).text, '00:00:01')
+assert.equal(eventCountdown(schedule, switchTime - 1).urgent, true)
+assert.equal(eventCountdown(schedule, switchTime).name, '未许之地·复刻')
+assert.equal(eventCountdown(schedule, switchTime).text, '10 天 00:00:00')
+assert.equal(eventCountdown(schedule, rerunEnd), null)
+const next = eventSchedule([{ stageId: 'act57side_01', stageType: 'ACT', zoneName: '新活动',
+  start: rerunEnd - 3600000, end: rerunEnd + 86400000 }])
+assert.equal(eventCountdown(next, rerunEnd - 1000).key, 'act57side')
+assert.equal(eventCountdown(next, rerunEnd - 1000).urgent, false)
+assert.equal(eventCatalog([level('act57side_01', 'A-1')], rerunEnd, next)[0].groups[0].start, rerunEnd - 3600000)
+
 const [ds, ur, tl] = eventCatalog(levels, Date.parse('2026-12-15T19:59:59Z'))
 assert.equal(ds.key, 'act56side')
 assert.equal(eventCatalog(levels, Date.parse('2026-12-15T20:00:00Z'))[0].key, 'act47side')

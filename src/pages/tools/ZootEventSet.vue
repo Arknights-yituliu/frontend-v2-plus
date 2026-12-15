@@ -1,10 +1,11 @@
 <script setup>
-import { computed, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import ZootJobCard from './ZootJobCard.vue'
 import { createZootSession } from '/src/utils/zootSession.js'
 import { searchOperatorZootMatcherJobs } from '/src/api/maa/operatorZootMatcher.js'
 import { resolveOperatorZootMatcherJobs } from '/src/utils/operatorZootMatcher.js'
-import { eventCatalog, setRequest, stageCandidates, stageLabel } from '/src/utils/zootEventSet.js'
+import itemCache from '/src/plugins/indexedDB/itemCache.js'
+import { eventCountdown, eventSchedule, eventCatalog, setRequest, stageCandidates, stageLabel } from '/src/utils/zootEventSet.js'
 
 const props = defineProps({
   lookup: { type: Map, required: true },
@@ -17,7 +18,14 @@ const loading = ref(false)
 const error = ref('')
 const now = ref(Date.now())
 const levels = shallowRef([])
-const events = computed(() => eventCatalog(levels.value))
+const schedule = shallowRef(eventSchedule())
+const countdown = computed(() => eventCountdown(schedule.value, now.value))
+const events = computed(() => eventCatalog(levels.value, Date.now(), schedule.value))
+async function updateSchedule() {
+  try {
+    schedule.value = eventSchedule(await itemCache.getStageInfoCache())
+  } catch { /* 保留上次排期或公告时间 */ }
+}
 const eventKey = ref('')
 const event = computed(() => events.value.find(item => item.key === eventKey.value))
 const index = ref(0)
@@ -61,18 +69,31 @@ async function logout() {
 }
 let generation = 0
 let timer
-onUnmounted(() => { generation++; clearInterval(timer) })
+let scheduleTimer
+onMounted(() => {
+  updateSchedule()
+  scheduleTimer = setInterval(updateSchedule, 3600000)
+  timer = setInterval(() => { now.value = Date.now() }, 1000)
+})
+onUnmounted(() => { generation++; clearInterval(timer); clearInterval(scheduleTimer) })
+
+function selectCurrentEvent() {
+  const key = countdown.value?.key
+  if (key && key !== eventKey.value && events.value.some(item => item.key === key)) {
+    index.value = 0
+    eventKey.value = key
+  }
+}
 
 watch(open, value => {
-  clearInterval(timer)
   if (!value) {
     showCart.value = false
     return
   }
   if (secureUpload) restoreLogin()
   now.value = Date.now()
-  timer = setInterval(() => { now.value = Date.now() }, 30000)
   if (!event.value) loadCatalog()
+  else selectCurrentEvent()
 })
 
 async function loadCatalog() {
@@ -83,6 +104,7 @@ async function loadCatalog() {
     levels.value = await props.loadLevels()
     if (!events.value.length) throw new Error()
     eventKey.value = events.value[0].key
+    selectCurrentEvent()
   } catch {
     error.value = '关卡加载失败'
   } finally {
@@ -242,7 +264,14 @@ async function createSet(event) {
 
 <template>
   <section class="builder line">
-    <strong>活动作业集</strong>
+    <div v-if="countdown" class="event-clock" :class="{ urgent: countdown.urgent }">
+      <strong>{{ countdown.name }}</strong>
+      <span class="remaining" role="timer">
+        <v-icon icon="mdi-clock-outline" size="16" aria-hidden="true" />
+        距关卡结束 <b>{{ countdown.text }}</b>
+      </span>
+    </div>
+    <strong v-else>活动作业集</strong>
     <v-btn v-if="!lookup.size" color="primary" variant="tonal" @click="emit('manage')">先导入干员</v-btn>
     <v-btn v-else color="primary" variant="flat" aria-haspopup="dialog" @click="open = true">一键生成作业集</v-btn>
   </section>
@@ -382,6 +411,12 @@ async function createSet(event) {
 
 <style scoped>
 .builder { padding: 14px 16px; border-radius: 14px; background: var(--ozm-control-bg); border: 1px solid var(--ozm-control-border); color: var(--ozm-text-main); font-size: 14px; }
+.event-clock { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; --clock: var(--v-theme-primary); }
+.event-clock strong { color: var(--ozm-text-title); font-size: 16px; }
+.event-clock.urgent { --clock: var(--v-theme-error); }
+.remaining { display: inline-flex; align-items: center; gap: 5px; border-radius: 8px; padding: 5px 9px; background: rgba(var(--clock), .09); color: var(--ozm-text-muted); font-size: 12px; white-space: nowrap; }
+.remaining .v-icon, .remaining b { color: rgb(var(--clock)); }
+.remaining b { font-size: 15px; font-variant-numeric: tabular-nums; letter-spacing: .03em; }
 .line, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .line { justify-content: space-between; }
 p, small { font-size: 13px; color: var(--muted, var(--ozm-text-muted)); margin: 0; overflow-wrap: anywhere; }
@@ -435,6 +470,7 @@ form > input:first-child { flex: 1.5 1 210px; }
 .remember { display: flex; align-items: center; gap: 5px; font-size: 13px; cursor: pointer; }
 .remember input { appearance: auto; accent-color: var(--primary); }
 @media (max-width: 700px) {
+  .event-clock { flex-direction: column; align-items: flex-start; }
   form > input:first-child { flex-basis: 100%; }
   form > input { flex-basis: 40%; }
   form .v-btn { margin-left: auto; }

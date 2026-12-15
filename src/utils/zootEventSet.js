@@ -1,14 +1,47 @@
 // 国服公告（上海时间）。复刻可能同时开放多区，不能按活动编号或固定周差推算。
 // https://ak.hypergryph.com/news/4912 、4913、0787
 const calendar = {
-  act47side: { name: '未许之地·复刻', starts: ['2026-12-16T04:00', '2026-12-16T04:00'], end: '2026-12-30T04:00' },
-  act56side: { starts: ['2026-12-02T16:00', '2026-12-09T16:00'], end: '2026-12-16T04:00' },
+  act47side: { name: '未许之地·复刻', starts: ['2026-12-16T04:00', '2026-12-16T04:00'], end: '2026-12-26T04:00' },
+  act56side: { name: '星星不愿入睡', starts: ['2026-12-02T12:00', '2026-12-09T16:00'], end: '2026-12-16T04:00' },
   act55side: { starts: ['2026-11-01T16:00', '2026-11-08T16:00', '2026-11-15T16:00'], end: '2026-11-22T04:00' },
 }
 const timestamp = date => date ? Date.parse(`${date}:00+08:00`) : 0
 const labels = ['普通关', 'EX 关', 'S 关', '特别关']
 
-export function eventCatalog(levels, now = Date.now()) {
+// 一图流关卡数据提供最新活动窗口；公告补充未收录的复刻及分区开放时间。
+export function eventSchedule(stages = []) {
+  const windows = new Map()
+  for (const [key, info] of Object.entries(calendar)) {
+    windows.set(key, { key, name: info.name, start: timestamp(info.starts[0]), end: timestamp(info.end) })
+  }
+  for (const { stageId, stageType, zoneName, start, end } of stages) {
+    if (!['ACT', 'ACT_REP'].includes(stageType) || !zoneName || !Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue
+    const key = /^(act\d+(?:side|mini))_/.exec(stageId)?.[1]
+    if (!key) continue
+    const known = windows.get(key)
+    if (known && start < known.end) {
+      if (!known.name && start === known.start) known.name = zoneName
+      continue
+    }
+    windows.set(key, { key, name: zoneName, start, end })
+  }
+  return windows
+}
+
+export function eventCountdown(windows, now) {
+  let current
+  for (const item of windows.values()) {
+    if (item.name && item.start <= now && now < item.end && (!current || item.start > current.start)) current = item
+  }
+  if (!current) return null
+  const seconds = Math.ceil((current.end - now) / 1000)
+  const days = Math.floor(seconds / 86400)
+  const clock = [Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(n => String(n).padStart(2, '0')).join(':')
+  return { ...current, urgent: seconds <= 86400, text: days ? `${days} 天 ${clock}` : clock }
+}
+
+export function eventCatalog(levels, now = Date.now(), windows = eventSchedule()) {
   const events = new Map()
   for (const level of levels) {
     const id = level.stage_id ?? level.stageId ?? ''
@@ -16,15 +49,18 @@ export function eventCatalog(levels, now = Date.now()) {
     const code = level.cat_three ?? level.catThree
     if (!match || !code) continue
     const [, key, number] = match
+    const period = windows.get(key)
     const schedule = calendar[key]
     if (!events.has(key)) events.set(key, {
-      key, number: Number(number), name: schedule?.name ?? level.cat_two ?? level.catTwo,
-      start: timestamp(schedule?.starts[0]), end: timestamp(schedule?.end), stages: new Map(),
+      key, number: Number(number), name: period?.name ?? level.cat_two ?? level.catTwo,
+      start: period?.start ?? 0, end: period?.end ?? 0, stages: new Map(),
     })
     const hard = id.endsWith('#f#')
     const phase = /-EX-?\d/i.test(code) ? 1 : /-S-?\d/i.test(code) ? 2 : /-(MO|P|SP)-?\d/i.test(code) ? 3 : 0
+    const start = schedule && period?.start === timestamp(schedule.starts[0]) ? schedule.starts[phase]
+      : period && !phase ? new Date(period.start + 8 * 3600000).toISOString().slice(0, 16) : undefined
     const stage = { id, base: id.replace(/#f#$/, ''), code, name: level.name, hard, phase,
-      levelId: level.level_id ?? level.levelId, start: schedule?.starts[phase] }
+      levelId: level.level_id ?? level.levelId, start }
     events.get(key).stages.set(id, stage)
   }
   const catalog = [...events.values()]
