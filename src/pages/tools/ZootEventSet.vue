@@ -251,10 +251,10 @@ async function createSet(event) {
     if (error.status === 429) notice.value = '请求频繁，请稍后重试。'
     else if (error.phase === 'expired') notice.value = '登录已过期，请重新登录。'
     else if (error.phase === 'refresh') notice.value = '登录续期失败，请重试。'
-    else if (error.phase === 'login') notice.value = error.status === 401 ? '邮箱或密码错误。' : 'ZOOT 登录失败。'
+    else if (error.phase === 'login') notice.value = error.status === 401 ? '邮箱或密码错误。' : '作业站登录失败。'
     else if (error.phase === 'lookup') notice.value = '作业集查询失败，未上传。'
     else if (error.status === 403) notice.value = '账号无权创建作业集。'
-    else notice.value = '上传结果未知，请先到 ZOOT 核对。'
+    else notice.value = '上传结果未知，请先到作业站核对。'
   } finally {
     account.value = session.account()
     saving.value = false
@@ -380,7 +380,7 @@ async function createSet(event) {
           </div>
           <template v-if="showCart || !locked">
             <div v-if="account" class="actions account">
-              <span>ZOOT · {{ account }}</span>
+              <span>作业站 · {{ account }}</span>
               <button type="button" :disabled="saving || restoring" @click="logout">退出登录</button>
             </div>
             <div v-if="created" class="actions publish">
@@ -395,11 +395,12 @@ async function createSet(event) {
               <input v-if="showCart" v-model="combinedName" aria-label="联用作业集名称" placeholder="联用作业集名称" autocomplete="off" maxlength="80" :disabled="saving" required>
               <input v-else v-model="groupName" aria-label="作业集名称" placeholder="作业集名称" autocomplete="off" maxlength="80" :disabled="saving" required>
               <template v-if="!account && !restoring">
-                <input name="email" type="email" placeholder="ZOOT 邮箱" aria-label="ZOOT 邮箱" autocomplete="section-zoot username" :readonly="saving" required>
-                <input name="password" type="password" placeholder="ZOOT 密码" aria-label="ZOOT 密码" autocomplete="section-zoot current-password" :readonly="saving" required>
+                <input name="email" type="email" placeholder="作业站邮箱" aria-label="作业站邮箱" autocomplete="section-zoot username" :readonly="saving" required>
+                <input name="password" type="password" placeholder="作业站密码" aria-label="作业站密码" autocomplete="section-zoot current-password" :readonly="saving" required>
                 <label class="remember"><input v-model="rememberLogin" type="checkbox" :disabled="saving">保持登录</label>
+                <a class="station-link" href="https://prts.plus" target="_blank" rel="noopener noreferrer">打开作业站 ↗</a>
               </template>
-              <v-btn type="submit" color="primary" variant="flat" :loading="saving || restoring" :disabled="disabled || restoring || !name.trim()">{{ account ? '上传到 ZOOT' : '登录并上传' }}</v-btn>
+              <v-btn type="submit" color="primary" variant="flat" :loading="saving || restoring" :disabled="disabled || restoring || !name.trim()">{{ account ? '上传到作业站' : '登录并上传' }}</v-btn>
             </form>
             <p v-if="notice" role="status">{{ notice }}</p>
           </template>
@@ -467,6 +468,7 @@ footer { max-height: 42dvh; overflow: auto; border-top: 1px solid var(--border);
 form { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; align-items: center; }
 form > input { flex: 1 1 150px; }
 form > input:first-child { flex: 1.5 1 210px; }
+.station-link { font-size: 13px; white-space: nowrap; }
 .remember { display: flex; align-items: center; gap: 5px; font-size: 13px; cursor: pointer; }
 .remember input { appearance: auto; accent-color: var(--primary); }
 @media (max-width: 700px) {

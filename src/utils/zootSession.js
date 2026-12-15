@@ -36,7 +36,7 @@ export function createZootSession(table = db.sessions) {
   async function remember(login) {
     const saved = {
       userId: login.user_info?.id,
-      name: login.user_info?.user_name || current?.name || 'ZOOT',
+      name: login.user_info?.user_name || current?.name || '作业站',
       refreshToken: login.refresh_token,
       expires: Date.parse(login.refresh_token_valid_before),
     }
