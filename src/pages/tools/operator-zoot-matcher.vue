@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import ZootEventSet from './ZootEventSet.vue'
 import operatorDataAPI from '/src/api/user-center/operatorData.js'
 import { listOperatorZootMatcherStageInfo, searchOperatorZootMatcherJobs } from '/src/api/maa/operatorZootMatcher.js'
 import { getOperatorAvatarUrl, getOperatorAvatarStyle } from '/src/utils/arknightsResource.js'
@@ -2164,6 +2165,7 @@ function buildOperatorComparisonItem(evaluation, index) {
   const ownedDetail = buildOwnedComparisonDetail(evaluation.progress, '未持有该干员')
 
   return {
+    charId: knownOperatorLookup.get(evaluation.normalizedName)?.charId,
     key: `operator-${evaluation.normalizedName || evaluation.name || index}`,
     readiness,
     isReady: readiness === 'ready',
@@ -2275,6 +2277,7 @@ onMounted(async () => {
         <main class="matcher-main">
           <v-card class="toolbox-card">
           <div class="search-panel">
+            <ZootEventSet :lookup="ownedOperatorLookup" :load-levels="loadStageInfoList" :describe-operator="buildOperatorComparisonItem" @manage="openOperatorSurvey" />
             <div class="search-inline">
               <v-text-field
                 v-model="stageKeyword"
