@@ -525,7 +525,7 @@ let operatorList = ref([])  //干员列表
 //前端筛选后的干员信息
 let displayOperatorList = ref([])  //干员列表
 
-// 用户历史导入（已绑定）的游戏账号列表，最近导入的在前
+// 用户历史导入（已绑定）的游戏账号列表，默认账号在前
 const akAccountList = ref([])
 const currentAccountKey = ref('')
 const switchingAccountKey = ref('')
@@ -1081,15 +1081,10 @@ async function loadAkAccountList() {
 
 /**
  * 格式化账号接口返回的日期，展示为「YYYY-MM-DD HH:mm」
- * @param {Object} account 游戏账号
- * @returns {string} 展示用日期文本，缺失或无法解析时原样返回
+ * @param {string} rawTime 创建或更新时间
+ * @returns {string} 展示用日期文本，无法解析时原样返回
  */
-function formatAkAccountDate(account) {
-  // 优先展示最近导入时间，缺失时退回创建时间
-  const rawTime = account?.updateTime || account?.createTime
-  if (!rawTime) {
-    return '暂无导入时间'
-  }
+function formatAkAccountDate(rawTime) {
   const date = new Date(rawTime)
   if (Number.isNaN(date.getTime())) {
     return String(rawTime)
@@ -1128,6 +1123,9 @@ async function switchAkAccount(account) {
     if (account.source) {
       try {
         await setDefaultAkAccount({akUid: account.akUid, source: account.source})
+        for (const item of akAccountList.value) {
+          item.defaultFlag = accountKey(item) === accountKey(account)
+        }
       } catch (error) {
         console.error(error)
       }
@@ -1847,8 +1845,24 @@ onBeforeUnmount(() => {
             >
               <v-icon class="operator-import-action-icon">mdi-account</v-icon>
               <span class="operator-import-action-copy">
-                <span class="operator-import-action-title">{{ account.akUid }}</span>
-                <span class="operator-import-action-desc">{{ account.source === 'skland' ? '森空岛' : '个人存档' }} · {{ formatAkAccountDate(account) }}</span>
+                <span class="operator-import-action-title">
+                  {{ account.nickName || account.akUid }}
+                  <span v-if="account.defaultFlag" class="operator-account-default">默认</span>
+                </span>
+                <span v-if="account.nickName" class="operator-import-action-desc">UID {{ account.akUid }}</span>
+                <span class="operator-import-action-desc">
+                  {{ account.source === 'skland' ? '森空岛' : '个人存档' }}
+                  <span v-if="account.channelName"> · {{ account.channelName }}</span>
+                  <span v-if="account.channelMasterId"> · 渠道 ID {{ account.channelMasterId }}</span>
+                </span>
+                <span v-if="account.note" class="operator-account-note">备注 {{ account.note }}</span>
+                <span v-if="account.createTime" class="operator-import-action-desc">
+                  创建于 {{ formatAkAccountDate(account.createTime) }}
+                </span>
+                <span v-if="account.updateTime" class="operator-import-action-desc">
+                  更新于 {{ formatAkAccountDate(account.updateTime) }}
+                </span>
+                <span v-if="!account.createTime && !account.updateTime" class="operator-import-action-desc">暂无导入时间</span>
               </span>
             </v-btn>
           </div>

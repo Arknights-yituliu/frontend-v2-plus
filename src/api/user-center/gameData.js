@@ -20,7 +20,7 @@ const AK_OPERATOR_STATISTICS_RESULT_PATH = "/open/ak-operator-statistics/result"
  *
  * @param {Object} data 保存参数
  * @param {string} data.source 上传来源
- * @param {Object} [data.playerInfo] 森空岛目标，包含 akUid
+ * @param {{akUid: string, nickName?: string, channelName?: string, channelMasterId?: string}} [data.playerInfo] 森空岛账号及绑定信息
  * @param {Object} [data.subaccountInfo] 个人存档目标，包含 subaccountUid
  * @param {Array} data.operators 干员数组，不能为空
  * @returns {Promise<{createdCount: number, updatedCount: number, unchangedCount: number}>} 新增/更新/未变更条数统计
@@ -36,7 +36,10 @@ async function saveAkAccountOperators(data) {
  * （defaultFlag=true）排在最前，其余按最近一次变更时间倒序，前端取首条即为默认展示的数据来源。
  * 失败提示由 tclService 响应拦截器统一弹出。</p>
  *
- * @returns {Promise<Array<{akUid: string, source: string, defaultFlag: boolean, createTime: string, updateTime: string}>>} 数据条目列表，默认来源在前
+ * @returns {Promise<Array<{
+ *   akUid: string, source: string, defaultFlag: boolean, createTime: string, updateTime: string,
+ *   nickName: string, channelName: string, channelMasterId: string, note: string|null
+ * }>>} 数据条目列表，默认来源在前。个人存档的昵称、区服和渠道 ID 为空串。
  */
 async function listAkAccounts() {
   return tclService.get(OAUTH_AK_ACCOUNTS_PATH);

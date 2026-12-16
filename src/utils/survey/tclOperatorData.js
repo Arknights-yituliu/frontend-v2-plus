@@ -49,13 +49,22 @@ function buildSkinEntries(skins) {
 
 /**
  * 将森空岛同步数据转换为 TCL 保存接口的请求体
- * @param {Object} warehouseData 森空岛同步数据（含 uid、已格式化的 operatorDataList 与 itemList，可选 skins）
- * @returns {{source: "skland", playerInfo: {akUid: string}, operators: Array<Object>, items: Array<{itemId: string, count: string}>, skins?: Array<{skinId: string, gainTs: number}>}} TCL 保存接口请求体
+ * @param {Object} warehouseData 森空岛同步数据（含绑定账号信息、已格式化的 operatorDataList 与 itemList，可选 skins）
+ * @returns {{source: "skland", playerInfo: {akUid: string, nickName?: string, channelName?: string, channelMasterId?: string}, operators: Array<Object>, items: Array<{itemId: string, count: string}>, skins?: Array<{skinId: string, gainTs: number}>}} TCL 保存接口请求体
  */
 function buildTclOperatorSavePayload(warehouseData) {
+  const playerInfo = {akUid: String(warehouseData?.uid ?? "")}
+  // 后端收到空串会清空旧值，超过 64 字符会拒绝整次上传，缺失或无效的展示字段直接省略。
+  for (const key of ["nickName", "channelName", "channelMasterId"]) {
+    const value = String(warehouseData?.[key] ?? "")
+    if (value.trim() && value.length <= 64) {
+      playerInfo[key] = value
+    }
+  }
+
   const payload = {
     source: "skland",
-    playerInfo: {akUid: String(warehouseData?.uid ?? "")},
+    playerInfo,
     operators: (warehouseData?.operatorDataList || []).map((operator) => ({
       id: operator.charId,
       owned: operator.own ? 1 : 0,

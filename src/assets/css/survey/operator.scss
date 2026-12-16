@@ -370,10 +370,21 @@
   }
 
   .operator-account-history-action.operator-import-action {
-    flex: 0 1 240px;
+    flex: 0 1 280px;
+    min-width: 0;
     min-height: 56px;
-    height: 56px;
-    padding: 8px 14px;
+    padding: 12px 14px;
+
+    .v-btn__content {
+      min-width: 0;
+      align-items: flex-start;
+    }
+
+    .operator-import-action-copy {
+      min-width: 0;
+      gap: 3px;
+      overflow-wrap: anywhere;
+    }
   }
 
   .operator-account-history-action .operator-import-action-icon {
@@ -381,8 +392,23 @@
   }
 
   .operator-account-history-action .operator-import-action-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
     font-size: 14px;
     font-weight: 600;
+  }
+
+  .operator-account-default {
+    padding: 0 5px;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    font-size: 11px;
+  }
+
+  .operator-account-note {
+    font-size: 13px;
   }
 
   .highlight {
