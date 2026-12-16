@@ -143,11 +143,12 @@ function toOperatorDataList(items) {
  *
  * @param {Array<Object>} operators 前端干员记录（含 own 与各练度字段）
  * @param {string} subaccountUid 目标个人存档的完整 UID
- * @returns {{source: "custom", subaccountInfo: {subaccountUid: string}, operators: Array<Object>}}
+ * @param {string} source 账号列表返回的实际建档来源
+ * @returns {{source: string, subaccountInfo: {subaccountUid: string}, operators: Array<Object>}}
  */
-function buildCustomOperatorSavePayload(operators, subaccountUid) {
+function buildCustomOperatorSavePayload(operators, subaccountUid, source = "custom") {
   return {
-    source: "custom",
+    source,
     subaccountInfo: {subaccountUid},
     operators: (operators || []).map((operator) => ({
       id: operator.charId,

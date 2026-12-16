@@ -369,11 +369,24 @@
     gap: 12px;
   }
 
-  .operator-account-history-action.operator-import-action {
+  .operator-account-card {
+    position: relative;
+    display: flex;
     flex: 0 1 280px;
     min-width: 0;
+  }
+
+  .operator-account-edit-note {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+  }
+
+  .operator-account-history-action.operator-import-action {
+    width: 100%;
+    min-width: 0;
     min-height: 56px;
-    padding: 12px 14px;
+    padding: 12px 44px 12px 14px;
 
     .v-btn__content {
       min-width: 0;
@@ -409,6 +422,7 @@
 
   .operator-account-note {
     font-size: 13px;
+    white-space: pre-wrap;
   }
 
   .highlight {

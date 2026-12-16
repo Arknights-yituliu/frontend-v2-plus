@@ -5,6 +5,7 @@ const OAUTH_AK_ACCOUNTS_PATH = "/oauth2/ak-accounts";
 const OAUTH_AK_ACCOUNTS_OPERATORS_PATH = "/oauth2/ak-accounts/operators";
 // 默认数据来源路径
 const OAUTH_AK_ACCOUNTS_DEFAULT_UPDATE_PATH = "/oauth2/ak-accounts/default/update";
+const OAUTH_AK_ACCOUNTS_NOTE_UPDATE_PATH = "/oauth2/ak-accounts/note/update";
 const OAUTH_AK_ACCOUNTS_ITEMS_PATH = "/oauth2/ak-accounts/items";
 const OAUTH_AK_ACCOUNTS_OPERATOR_SAVE_PATH = "/oauth2/ak-accounts/operators/save";
 const OAUTH_AK_ACCOUNTS_PROFILES_PATH = "/oauth2/ak-accounts/profiles";
@@ -59,6 +60,15 @@ async function listAkAccounts() {
  */
 async function setDefaultAkAccount(data) {
   return tclService.post(OAUTH_AK_ACCOUNTS_DEFAULT_UPDATE_PATH, data);
+}
+
+/**
+ * 修改当前用户的账号或个人存档备注，传空字符串清空备注。
+ * @param {{akUid: string, source: string, note: string}} data 账号列表中的 UID、来源和新备注
+ * @returns {Promise<{akUid: string, source: string, note: string|null}>}
+ */
+async function updateAkAccountNote({akUid, source, note}) {
+  return tclService.post(OAUTH_AK_ACCOUNTS_NOTE_UPDATE_PATH, {akUid, source, note});
 }
 
 /**
@@ -120,6 +130,7 @@ export {
   saveAkAccountOperators,
   listAkAccounts,
   setDefaultAkAccount,
+  updateAkAccountNote,
   getAkAccountOperators,
   getAkAccountItems,
   createAkProfile,

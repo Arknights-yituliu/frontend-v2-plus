@@ -8,6 +8,7 @@ import {
   saveAkAccountOperators,
   listAkAccounts,
   setDefaultAkAccount,
+  updateAkAccountNote,
   getAkAccountOperators,
   createAkProfile
 } from "/src/api/user-center/gameData.js"
@@ -175,6 +176,10 @@ function getCredAndSecret(text) {
 
 // 打开导入弹窗，并重置全部导入状态（含扫码轮询）
 function openSklandImportDialog() {
+  if (manualDirtyCount.value > 0) {
+    createMessage({type: 'warn', text: '存在未上传的修改，请先保存到个人存档再导入'})
+    return
+  }
   sklandImportDialog.value = true
   playBindingList.value = []
   sklandInputText.value = ''
@@ -535,6 +540,37 @@ function accountKey(account) {
   return `${account.source}:${account.akUid}`
 }
 
+const noteDialog = ref(false)
+const noteAccount = ref(null)
+const noteDraft = ref('')
+const noteSaving = ref(false)
+const noteLimit = 255
+const canSaveNote = computed(() => noteAccount.value && noteDraft.value.length <= noteLimit &&
+    noteDraft.value !== (noteAccount.value.note ?? ''))
+
+function openNoteDialog(account) {
+  noteAccount.value = account
+  noteDraft.value = account.note ?? ''
+  noteDialog.value = true
+}
+
+async function saveAccountNote() {
+  if (noteSaving.value || !canSaveNote.value) return
+  const {akUid, source} = noteAccount.value
+  noteSaving.value = true
+  try {
+    const result = await updateAkAccountNote({akUid, source, note: noteDraft.value})
+    noteAccount.value.note = result.note
+    noteDialog.value = false
+    createMessage({type: 'success', text: result.note ? '备注已保存' : '备注已清除'})
+  } catch (error) {
+    // 接口拦截器已提示错误，保留草稿以便重试。
+    console.error(error)
+  } finally {
+    noteSaving.value = false
+  }
+}
+
 // 干员练度大数据：charId → 各等级 / 技能 / 模组的全服达成率
 let operatorProgressionStatisticsMap = new Map()
 
@@ -562,25 +598,19 @@ function refreshDisplayOperatorList() {
   displayOperatorList.value = filterOperatorList(operatorList.value)
 }
 
-// 清空「招募情况」维度的勾选
-function clearOwnFilterActions() {
-  const ownConditions = operatorFilterCondition.value.own?.conditions || []
-  ownConditions.forEach((condition) => {
-    condition.action = false
-  })
-}
-
-/**
- * 应用默认筛选：在既有星级默认（六星）之上叠加「已招募」
- */
-function applyDefaultOwnFilter() {
-  clearOwnFilterActions()
-
-  const ownedCondition = operatorFilterCondition.value.own?.conditions?.find((condition) => condition.value === true)
-  if (ownedCondition) {
-    ownedCondition.action = true
+// 切换模式时默认筛选六星。卡片模式下仅切换账号时，保留用户选择的星级和其他筛选。
+function applyAccountFilters({reset = false} = {}) {
+  if (reset || listMode.value) {
+    for (const [key, group] of Object.entries(operatorFilterCondition.value)) {
+      for (const condition of group.conditions) {
+        condition.action = key === 'rarity' && condition.value === 6
+      }
+    }
   }
-
+  // 列表模式同时展示未招募干员，方便修改持有状态。
+  for (const condition of operatorFilterCondition.value.own.conditions) {
+    condition.action = !listMode.value && condition.value === true
+  }
   refreshDisplayOperatorList()
 }
 
@@ -1103,8 +1133,8 @@ async function switchAkAccount(account) {
     return
   }
 
-  // 存在未上传的修改时先阻止切换，避免未保存的改动丢失（上传功能下线期间不再拦截）
-  if (MANUAL_UPLOAD_ENABLED && manualDirtyCount.value > 0) {
+  // 存在未上传的修改时先阻止切换，避免未保存的改动丢失
+  if (manualDirtyCount.value > 0) {
     createMessage({type: 'warn', text: '存在未上传的修改，请先上传后再切换账号'})
     return
   }
@@ -1115,7 +1145,7 @@ async function switchAkAccount(account) {
     const list = toOperatorDataList(operatorPayload?.items)
     operatorList.value = createOperatorList(list)
     currentAccountKey.value = accountKey(account)
-    applyDefaultOwnFilter()
+    applyAccountFilters()
     createMessage({type: 'success', text: `已切换至账号 ${account.akUid}，共 ${list.length} 条数据`})
 
     // 切换成功后保存默认数据来源，下次进入页面优先读取它
@@ -1151,7 +1181,7 @@ async function getOperatorData() {
     currentAccountKey.value = account ? accountKey(account) : ''
     sectionPanels.value = list.length > 0 ? [] : ['importExport']
     operatorList.value = createOperatorList(list)
-    applyDefaultOwnFilter()
+    applyAccountFilters()
     if (account) createMessage({type: 'success', text: `导入了 ${list.length} 条数据`})
   } catch {
     sectionPanels.value = ['importExport']
@@ -1179,26 +1209,22 @@ const operatorLevelOptions = Array.from({length: 91}, (_, index) => index)
 const operatorEliteOptions = [0, 1, 2]
 const operatorMasteryOptions = [0, 1, 2, 3]
 const operatorModuleOptions = [0, 1, 2, 3]
-// 手动上传功能开关：暂时下线「上传到手动版」入口，保留代码便于后续恢复
-const MANUAL_UPLOAD_ENABLED = false
-// 列表模式开关：暂时下线卡片/列表视图切换入口，保留代码便于后续恢复
-const OPERATOR_LIST_MODE_ENABLED = false
 // 手动版数据的保存中状态
 const manualSaving = ref(false)
 const customUploadDialog = ref(false)
 const createProfileOption = 'new'
 const uploadProfileUid = ref(createProfileOption)
 const uploadProfileSuffix = ref('')
+const personalProfiles = computed(() => akAccountList.value.filter((account) => account.source !== 'skland'))
+const selectedUploadProfile = computed(() => personalProfiles.value.find((account) => account.akUid === uploadProfileUid.value))
 const uploadProfileOptions = computed(() => [
-  ...akAccountList.value
-    .filter((account) => account.source !== 'skland')
-    .map((account) => ({title: account.akUid, value: account.akUid})),
+  ...personalProfiles.value.map(({akUid, note}) => ({title: note ? `${akUid} · ${note}` : akUid, value: akUid})),
   {title: '创建或获取个人存档', value: createProfileOption},
 ])
 const validUploadProfile = computed(() =>
   uploadProfileUid.value === createProfileOption
     ? /^[0-9]$/.test(uploadProfileSuffix.value)
-    : uploadProfileOptions.value.some((option) => option.value === uploadProfileUid.value),
+    : Boolean(selectedUploadProfile.value),
 )
 // 本次编辑中发生变更、待保存的干员 charId 集合
 const manualDirtyCharIds = ref(new Set())
@@ -1221,18 +1247,6 @@ const OPERATOR_EDIT_VALUE_RANGES = {
   modD: [0, 3],
   modA: [0, 3],
   modB: [0, 3],
-}
-
-/**
- * 清空所有筛选条件，手动编辑时展示全部干员，便于逐条维护
- */
-function clearAllOperatorFilterActions() {
-  for (const group of Object.values(operatorFilterCondition.value)) {
-    (group.conditions || []).forEach((condition) => {
-      condition.action = false
-    })
-  }
-  refreshDisplayOperatorList()
 }
 
 /**
@@ -1273,7 +1287,7 @@ function resetOperatorProgression(operator) {
  * @param {*} value 新值
  */
 function handleOperatorFieldUpdate(operator, field, value) {
-  if (!listMode.value || !operator) {
+  if (!listMode.value || !operator || loadingOperatorData.value || switchingAccountKey.value || manualSaving.value) {
     return
   }
 
@@ -1386,19 +1400,13 @@ function applyOperatorIconMenuOption(value) {
  * 在卡片视图与列表视图之间切换：列表视图可直接修改干员等级与是否持有
  */
 function toggleOperatorViewMode() {
-  if (listMode.value) {
-    listMode.value = false
-    return
-  }
-
-  if (!hasStoredUserToken()) {
+  if (!listMode.value && !hasStoredUserToken()) {
     loginDialog.value = true
     return
   }
 
-  listMode.value = true
-  // 列表模式展示全部干员，便于逐条维护
-  clearAllOperatorFilterActions()
+  listMode.value = !listMode.value
+  applyAccountFilters({reset: true})
 }
 
 function openCustomUploadDialog() {
@@ -1406,9 +1414,7 @@ function openCustomUploadDialog() {
     loginDialog.value = true
     return
   }
-  const profile = akAccountList.value.find((account) =>
-    account.source !== 'skland' && accountKey(account) === currentAccountKey.value,
-  )
+  const profile = personalProfiles.value.find((account) => accountKey(account) === currentAccountKey.value)
   uploadProfileUid.value = profile?.akUid ?? createProfileOption
   uploadProfileSuffix.value = ''
   customUploadDialog.value = true
@@ -1433,8 +1439,8 @@ async function saveManualOperatorData() {
         return
       }
       const profile = await createAkProfile(`${uid}_${uploadProfileSuffix.value}`)
-      const accounts = await loadAkAccountList()
-      const target = accounts.find((account) => account.akUid === profile.subaccountUid && account.source !== 'skland')
+      await loadAkAccountList()
+      const target = personalProfiles.value.find((account) => account.akUid === profile.subaccountUid)
       if (!target) {
         createMessage({type: 'error', text: '未能从账号列表读取目标存档，请重试'})
         return
@@ -1442,10 +1448,12 @@ async function saveManualOperatorData() {
       uploadProfileUid.value = target.akUid
       return
     }
-    const result = await saveAkAccountOperators(buildCustomOperatorSavePayload(operators, subaccountUid))
+    const target = selectedUploadProfile.value
+    const result = await saveAkAccountOperators(buildCustomOperatorSavePayload(operators, subaccountUid, target.source))
     // 服务端返回新增 / 更新 / 未变更条数，三项之和为本次提交的干员数
     const {createdCount = 0, updatedCount = 0, unchangedCount = 0} = result || {}
-    // 上传成功后清空待上传标记
+    // 当前练度已保存到目标存档，保留原来的默认账号偏好。
+    currentAccountKey.value = accountKey(target)
     manualDirtyCharIds.value.clear()
     customUploadDialog.value = false
     createMessage({
@@ -1782,22 +1790,21 @@ onBeforeUnmount(() => {
               />
             </div>
             <v-btn
-              v-if="OPERATOR_LIST_MODE_ENABLED"
               class="operator-import-action"
               color="primary"
               variant="outlined"
+              :disabled="loadingOperatorData || Boolean(switchingAccountKey) || manualSaving"
               @click="toggleOperatorViewMode()"
             >
               <v-icon class="operator-import-action-icon">{{ listMode ? 'mdi-view-grid-outline' : 'mdi-view-list-outline' }}</v-icon>
               <span class="operator-import-action-copy">
-                <span class="operator-import-action-title">{{ listMode ? '卡片模式' : '列表模式' }}</span>
+                <span class="operator-import-action-title">{{ listMode ? '卡片模式' : '列表模式 · 手动编辑' }}</span>
                 <span class="operator-import-action-desc">
                   {{ listMode ? '切换回卡片视图' : '切换为列表视图，可直接修改等级与是否持有' }}
                 </span>
               </span>
             </v-btn>
             <v-btn
-              v-if="MANUAL_UPLOAD_ENABLED"
               class="operator-import-action"
               color="primary"
               variant="outlined"
@@ -1807,7 +1814,7 @@ onBeforeUnmount(() => {
             >
               <v-icon class="operator-import-action-icon">mdi-cloud-upload</v-icon>
               <span class="operator-import-action-copy">
-                <span class="operator-import-action-title">上传</span>
+                <span class="operator-import-action-title">上传到个人存档</span>
                 <span class="operator-import-action-desc">
                   {{ manualDirtyCount > 0
                     ? `全量上传（当前待上传修改 ${manualDirtyCount} 名，共 ${operatorList.length} 名干员）`
@@ -1833,38 +1840,49 @@ onBeforeUnmount(() => {
             <span>切换后会将选中的账号设为默认账号；第三方 API 读取干员数据不传 akUid 时，默认返回该账号的数据。</span>
           </div>
           <div class="operator-account-history-actions">
-            <v-btn
-                v-for="account in akAccountList"
-                :key="accountKey(account)"
-                :class="['operator-import-action', 'operator-account-history-action']"
-                :color="accountKey(account) === currentAccountKey ? 'primary' : undefined"
-                :variant="accountKey(account) === currentAccountKey ? 'flat' : 'outlined'"
-                :loading="switchingAccountKey === accountKey(account)"
-                :disabled="loadingOperatorData || manualSaving"
-                @click="switchAkAccount(account)"
-            >
-              <v-icon class="operator-import-action-icon">mdi-account</v-icon>
-              <span class="operator-import-action-copy">
-                <span class="operator-import-action-title">
-                  {{ account.nickName || account.akUid }}
-                  <span v-if="account.defaultFlag" class="operator-account-default">默认</span>
+            <div v-for="account in akAccountList" :key="accountKey(account)" class="operator-account-card">
+              <v-btn
+                  class="operator-import-action operator-account-history-action"
+                  :color="accountKey(account) === currentAccountKey ? 'primary' : undefined"
+                  :variant="accountKey(account) === currentAccountKey ? 'flat' : 'outlined'"
+                  :loading="switchingAccountKey === accountKey(account)"
+                  :disabled="loadingOperatorData || manualSaving"
+                  @click="switchAkAccount(account)"
+              >
+                <v-icon class="operator-import-action-icon">mdi-account</v-icon>
+                <span class="operator-import-action-copy">
+                  <span class="operator-import-action-title">
+                    {{ account.nickName || account.akUid }}
+                    <span v-if="account.defaultFlag" class="operator-account-default">默认</span>
+                  </span>
+                  <span v-if="account.nickName" class="operator-import-action-desc">UID {{ account.akUid }}</span>
+                  <span class="operator-import-action-desc">
+                    {{ account.source === 'skland' ? '森空岛' : '个人存档' }}
+                    <span v-if="account.channelName"> · {{ account.channelName }}</span>
+                    <span v-if="account.channelMasterId"> · 渠道 ID {{ account.channelMasterId }}</span>
+                  </span>
+                  <span v-if="account.note" class="operator-account-note">备注 {{ account.note }}</span>
+                  <span v-if="account.createTime" class="operator-import-action-desc">
+                    创建于 {{ formatAkAccountDate(account.createTime) }}
+                  </span>
+                  <span v-if="account.updateTime" class="operator-import-action-desc">
+                    更新于 {{ formatAkAccountDate(account.updateTime) }}
+                  </span>
+                  <span v-if="!account.createTime && !account.updateTime" class="operator-import-action-desc">暂无导入时间</span>
                 </span>
-                <span v-if="account.nickName" class="operator-import-action-desc">UID {{ account.akUid }}</span>
-                <span class="operator-import-action-desc">
-                  {{ account.source === 'skland' ? '森空岛' : '个人存档' }}
-                  <span v-if="account.channelName"> · {{ account.channelName }}</span>
-                  <span v-if="account.channelMasterId"> · 渠道 ID {{ account.channelMasterId }}</span>
-                </span>
-                <span v-if="account.note" class="operator-account-note">备注 {{ account.note }}</span>
-                <span v-if="account.createTime" class="operator-import-action-desc">
-                  创建于 {{ formatAkAccountDate(account.createTime) }}
-                </span>
-                <span v-if="account.updateTime" class="operator-import-action-desc">
-                  更新于 {{ formatAkAccountDate(account.updateTime) }}
-                </span>
-                <span v-if="!account.createTime && !account.updateTime" class="operator-import-action-desc">暂无导入时间</span>
-              </span>
-            </v-btn>
+              </v-btn>
+              <v-btn
+                  class="operator-account-edit-note"
+                  icon="mdi-pencil-outline"
+                  variant="text"
+                  size="small"
+                  :color="accountKey(account) === currentAccountKey ? 'on-primary' : undefined"
+                  :aria-label="`编辑 ${account.akUid} 的备注`"
+                  title="编辑备注"
+                  :disabled="loadingOperatorData || manualSaving || Boolean(switchingAccountKey)"
+                  @click="openNoteDialog(account)"
+              />
+            </div>
           </div>
         </v-expansion-panel-text>
       </v-expansion-panel>
@@ -2173,6 +2191,34 @@ onBeforeUnmount(() => {
             </template>
           </v-data-table>
         </v-card-text>
+      </v-card>
+    </v-dialog>
+
+    <v-dialog v-model="noteDialog" :persistent="noteSaving" max-width="460">
+      <v-card title="编辑备注">
+        <form @submit.prevent="saveAccountNote">
+          <v-card-text>
+            <p v-if="noteAccount" class="mb-3 text-body-2 text-break">
+              {{ noteAccount.nickName || (noteAccount.source === 'skland' ? '森空岛' : '个人存档') }} · {{ noteAccount.akUid }}
+            </p>
+            <v-textarea
+                v-model="noteDraft"
+                label="账号备注"
+                hint="留空保存可清除备注"
+                persistent-hint
+                :maxlength="noteLimit"
+                :counter="noteLimit"
+                :disabled="noteSaving"
+                rows="3"
+                autofocus
+            />
+          </v-card-text>
+          <v-card-actions>
+            <v-spacer />
+            <v-btn type="button" :disabled="noteSaving" @click="noteDialog = false">取消</v-btn>
+            <v-btn type="submit" color="primary" :disabled="!canSaveNote" :loading="noteSaving">保存</v-btn>
+          </v-card-actions>
+        </form>
       </v-card>
     </v-dialog>
 
