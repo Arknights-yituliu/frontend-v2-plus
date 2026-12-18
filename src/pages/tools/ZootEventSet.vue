@@ -5,7 +5,7 @@ import { createZootSession } from '/src/utils/zootSession.js'
 import { searchOperatorZootMatcherJobs } from '/src/api/maa/operatorZootMatcher.js'
 import { resolveOperatorZootMatcherJobs } from '/src/utils/operatorZootMatcher.js'
 import itemCache from '/src/plugins/indexedDB/itemCache.js'
-import { eventCountdown, eventSchedule, stageCatalog, setRequest, stageCandidates, stageLabel } from '/src/utils/zootEventSet.js'
+import { eventCountdown, eventSchedule, isActivityTrainingStage, stageCatalog, setRequest, stageCandidates, stageLabel } from '/src/utils/zootEventSet.js'
 
 const props = defineProps({
   lookup: { type: Map, required: true },
@@ -176,7 +176,9 @@ function stageRow(stage) {
     stageRows.set(stage.id, computed(() => {
       const options = candidates.value
       const choice = choices[stage.id]
-      const job = choice === undefined ? options.find(item => !item.issue) : options.find(item => item.id === choice)
+      // 活动教学关卡（TR）通常没有干员标注，自动采用热度、好评排序后的第一份作业。
+      const recommended = isActivityTrainingStage(stage) ? options[0] : options.find(item => !item.issue)
+      const job = choice === undefined ? recommended : options.find(item => item.id === choice)
       return { stage, page: pages[key], options, job, manual: choice !== undefined }
     }))
   }

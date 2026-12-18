@@ -59,7 +59,7 @@ export function eventCatalog(levels, now = Date.now(), windows = eventSchedule()
     const phase = /-EX-?\d/i.test(code) ? 1 : /-S-?\d/i.test(code) ? 2 : /-(MO|P|SP)-?\d/i.test(code) ? 3 : 0
     const start = schedule && period?.start === timestamp(schedule.starts[0]) ? schedule.starts[phase]
       : period && !phase ? new Date(period.start + 8 * 3600000).toISOString().slice(0, 16) : undefined
-    const stage = { id, base: id.replace(/#f#$/, ''), code, name: level.name, hard, phase,
+    const stage = { id, base: id.replace(/#f#$/, ''), code, name: level.name, hard, phase, activity: true,
       levelId: level.level_id ?? level.levelId, start }
     events.get(key).stages.set(id, stage)
   }
@@ -189,6 +189,11 @@ function issue(job) {
   return gaps.join('；') || (hasDistinctTeam(job) ? '' : '干员组人选冲突')
 }
 
+export function isActivityTrainingStage(stage) {
+  return stage?.activity === true
+    && /(?:^|[-_])TR(?:[-_]|$)/i.test(String(stage.code ?? ''))
+}
+
 export function matchesStage(stage, stageName, difficulty) {
   if (typeof stageName !== 'string' || !stageName) return false
   const id = stageName.replace(/#f#$/, '')
@@ -208,7 +213,7 @@ export function stageCandidates(stage, jobs) {
     groups: job.groupEvaluations, unrated: job.not_enough_rating || job.rating_ratio == null,
     gaps: job.totalMissing + job.trainingGapCount + job.readinessUnknownCount,
     hot: job.hotScore, rating: job.ratingRatio,
-  })).sort((a, b) => Number(!!a.issue) - Number(!!b.issue) || a.gaps - b.gaps || b.hot - a.hot || b.rating - a.rating)
+  })).sort((a, b) => Number(!!a.issue) - Number(!!b.issue) || a.gaps - b.gaps || b.hot - a.hot || b.rating - a.rating || b.id - a.id)
 }
 
 export function stageLabel(stage) {
