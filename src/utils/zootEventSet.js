@@ -80,6 +80,79 @@ export function eventCatalog(levels, now = Date.now(), windows = eventSchedule()
   return catalog.sort((a, b) => priority(b) - priority(a) || b.number - a.number)
 }
 
+const stageTypes = { MAIN: '主线关卡' }
+const mainCodePattern = /^[A-Z]*\d+-\d+$/i
+
+function stageType(level) {
+  return String(level.stageType ?? level.stage_type ?? level.cat_one ?? '').trim()
+}
+
+function stageCode(level) {
+  return String(level.stage_code ?? level.stageCode ?? level.cat_three ?? level.code ?? '').trim()
+    .replace(/[（(].*?[）)]/g, '').trim()
+}
+
+function mainChapterNumber(level) {
+  const codes = [stageCode(level), level.stageId, level.stage_id]
+    .map(value => String(value ?? '').trim())
+  for (const code of codes) {
+    const match = /^[A-Z]*(\d+)-\d+/i.exec(code)
+      || /^(?:easy|tough|hard|main)_(?:sub_)?(\d+)-/i.exec(code)
+      || /^sub_(\d+)-/i.exec(code)
+    if (match) return Number(match[1])
+  }
+  const zone = String(level.zoneName ?? level.zone_name ?? level.cat_two ?? level.catTwo ?? '')
+    .replace(/[（(].*?[）)]/g, '')
+  const chinese = ['序', '一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五', '十六', '十七']
+    .indexOf(zone.replace(/第|章/g, ''))
+  return chinese >= 0 ? chinese : null
+}
+
+function mainStageCode(level) {
+  const code = stageCode(level)
+  if (mainCodePattern.test(code)) return code
+  for (const value of [level.stage_id, level.stageId].map(value => String(value ?? '').trim())) {
+    const match = /(?:^|_)([A-Z]*\d+-\d+)(?:#f#)?$/i.exec(value)
+    if (match) return match[1]
+  }
+  return ''
+}
+
+export function stageCatalog(levels, now = Date.now(), windows = eventSchedule()) {
+  const categories = new Map()
+  const events = eventCatalog(levels, now, windows)
+  for (const event of events) {
+    categories.set(event.key, { ...event, type: '活动', stages: [...event.stages.values()] })
+  }
+  const chapters = new Map()
+  for (const level of levels) {
+    const id = level.stage_id ?? level.stageId ?? ''
+    const type = stageType(level).toUpperCase()
+    const code = mainStageCode(level)
+    const isMain = type === 'MAIN' || type === '主题曲'
+      || /^(?:easy|tough|hard|main|sub)_(?:sub_)?[A-Z]*\d+-/i.test(id)
+    if (!id || /^(act\d+(?:side|mini))_/.test(id) || !isMain || !code) continue
+    const chapterNumber = mainChapterNumber(level)
+    const chapter = chapterNumber == null ? '其他主线关卡' : chapterNumber === 0 ? '序章' : `第 ${chapterNumber} 章`
+    const categoryKey = `main-${chapter}`
+    if (!chapters.has(categoryKey)) chapters.set(categoryKey, { key: categoryKey, name: chapter, type: stageTypes.MAIN, stages: new Map() })
+    const category = chapters.get(categoryKey)
+    category.stages.set(id, {
+      id, base: id.replace(/#f#$/, ''), code,
+      name: level.name ?? level.zoneName ?? id,
+      hard: id.endsWith('#f#') || /^H\d+-/i.test(code), phase: 0,
+      levelId: level.level_id ?? level.levelId, start: undefined,
+    })
+  }
+  const chapterCatalog = [...chapters.values()]
+    .map(category => ({ ...category, stages: [...category.stages.values()].sort((a, b) => a.code.localeCompare(b.code, 'en', { numeric: true })) }))
+    .sort((a, b) => {
+      const number = name => name === '序章' ? 0 : Number(/\d+/.exec(name)?.[0] ?? Infinity)
+      return number(a.name) - number(b.name)
+    })
+  return [...categories.values(), ...chapterCatalog]
+}
+
 // 干员组之间不能复用同一人；为每个位置寻找不同的达标干员。
 function hasDistinctTeam(job) {
   const slots = [

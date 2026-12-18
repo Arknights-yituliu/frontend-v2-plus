@@ -5,7 +5,7 @@ import { createZootSession } from '/src/utils/zootSession.js'
 import { searchOperatorZootMatcherJobs } from '/src/api/maa/operatorZootMatcher.js'
 import { resolveOperatorZootMatcherJobs } from '/src/utils/operatorZootMatcher.js'
 import itemCache from '/src/plugins/indexedDB/itemCache.js'
-import { eventCountdown, eventSchedule, eventCatalog, setRequest, stageCandidates, stageLabel } from '/src/utils/zootEventSet.js'
+import { eventCountdown, eventSchedule, stageCatalog, setRequest, stageCandidates, stageLabel } from '/src/utils/zootEventSet.js'
 
 const props = defineProps({
   lookup: { type: Map, required: true },
@@ -20,7 +20,8 @@ const now = ref(Date.now())
 const levels = shallowRef([])
 const schedule = shallowRef(eventSchedule())
 const countdown = computed(() => eventCountdown(schedule.value, now.value))
-const events = computed(() => eventCatalog(levels.value, Date.now(), schedule.value))
+const categories = computed(() => stageCatalog(levels.value, Date.now(), schedule.value))
+const events = computed(() => categories.value)
 async function updateSchedule() {
   try {
     schedule.value = eventSchedule(await itemCache.getStageInfoCache())
@@ -29,8 +30,11 @@ async function updateSchedule() {
 const eventKey = ref('')
 const event = computed(() => events.value.find(item => item.key === eventKey.value))
 const index = ref(0)
-const group = computed(() => event.value?.groups[index.value])
-const locked = computed(() => group.value?.start > now.value)
+const customGroup = computed(() => event.value && !event.value.groups)
+const group = computed(() => customGroup.value
+  ? { label: event.value.type, stages: event.value.stages, start: 0 }
+  : event.value?.groups[index.value])
+const locked = computed(() => !customGroup.value && group.value?.start > now.value)
 const cart = ref([])
 const showCart = ref(false)
 const groupName = ref('')
@@ -135,19 +139,19 @@ async function fetchPage(stage) {
 }
 
 watch([eventKey, index], () => {
-  groupName.value = `${event.value.name} · ${group.value.label}`
+  if (event.value && group.value) groupName.value = `${event.value.name} · ${group.value.label}`
   notice.value = ''
   created.value = null
 })
 // 优先填充当前分组，再预取本活动其他已开放分组；不重复请求通用作业。
-const availableGroups = computed(() => event.value?.groups.filter(item => item.start <= now.value) || [])
-const openPhases = computed(() => availableGroups.value.map(item => item.label).join(','))
+const availableGroups = computed(() => event.value?.groups?.filter(item => item.start <= now.value) || [])
+const openPhases = computed(() => `${availableGroups.value.map(item => item.label).join(',')}|${customGroup.value ? 'custom' : ''}`)
 watch([open, eventKey, index, openPhases], async () => {
   const run = ++generation
   if (!open.value || !group.value) return
   const unique = new Map()
   for (const item of [group.value, ...availableGroups.value]) {
-    if (item.start > now.value) continue
+    if (!customGroup.value && item.start > now.value) continue
     for (const stage of item.stages) {
       if (!pages[stage.base]) unique.set(stage.base, stage)
     }
@@ -186,7 +190,7 @@ const cartItems = computed(() => cart.value.map(item => {
 }))
 const inCart = computed(() => cart.value.some(item => item.eventKey === eventKey.value && item.index === index.value))
 function addGroup() {
-  if (inCart.value || locked.value || disabled.value) return
+  if (inCart.value || locked.value || disabled.value || !group.value) return
   cart.value.push({ eventKey: eventKey.value, index: index.value, group: group.value, title: `${event.value.name} · ${group.value.label}` })
 }
 function editGroup(item) {
@@ -304,12 +308,10 @@ async function createSet(event) {
         <template v-else>
           <div class="controls">
             <div class="actions">
-              <select aria-label="选择活动" :value="eventKey" :disabled="saving" @change="index = 0; eventKey = $event.target.value">
-                <option v-for="item in events" :key="item.key" :value="item.key">
-                  {{ item.name }}{{ item.start > now ? ' · 即将开放' : item.end > now ? ' · 进行中' : '' }}
-                </option>
+              <select aria-label="切换活动或主线章节" :value="eventKey" :disabled="saving" @change="index = 0; eventKey = $event.target.value">
+                <option v-for="item in events" :key="item.key" :value="item.key">{{ item.name }}</option>
               </select>
-              <div class="phases actions">
+              <div v-if="event?.type === '活动' && event.groups" class="phases actions">
                 <v-btn v-for="(item, i) in event.groups" :key="item.label" size="small" color="primary" :disabled="saving"
                   :variant="index === i ? 'flat' : 'tonal'" :aria-pressed="index === i" @click="index = i">
                   {{ item.label }} · {{ item.stages.length }}
@@ -317,7 +319,8 @@ async function createSet(event) {
               </div>
             </div>
             <div class="line">
-              <p v-if="group.start">{{ group.stages[0].start.replace('T', ' ') }} UTC+8 开放 · {{ event.end <= now ? '已结束' : locked ? '未开放' : '已开放' }}</p>
+              <p v-if="customGroup">关卡类型 · {{ group.label }}</p>
+              <p v-else-if="group?.start">{{ group.stages[0].start.replace('T', ' ') }} UTC+8 开放 · {{ event.end <= now ? '已结束' : locked ? '未开放' : '已开放' }}</p>
               <p v-else>开放时间未知</p>
               <template v-if="!locked">
                 <strong aria-live="polite">{{ ready }} / {{ rows.length }} 达标 · 已选 {{ selected.length }} 关</strong>
@@ -433,7 +436,7 @@ p:empty { display: none; }
 h2 { font-size: 20px; }
 .controls { padding-top: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 select, form > input { min-width: 0; max-width: 100%; border-radius: 8px; border: 1px solid var(--border); padding: 7px 10px; background: var(--soft); color: inherit; }
-select { appearance: auto; text-overflow: ellipsis; cursor: pointer; }
+select { width: min(240px, 100%); flex: 0 1 240px; appearance: auto; text-overflow: ellipsis; cursor: pointer; }
 option { color: CanvasText; background: Canvas; }
 .workspace { display: grid; grid-template-columns: 192px minmax(0, 1fr); height: 58dvh; min-height: 240px; background: var(--soft); }
 nav, .jobs { overflow: auto; overscroll-behavior: contain; padding: 12px; }
@@ -479,6 +482,7 @@ form > input:first-child { flex: 1.5 1 210px; }
   .editor > header, .controls, footer { padding: 10px 12px; }
   .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: 320px; }
   nav, .phases { display: flex; flex-wrap: nowrap; overflow-x: auto; max-width: 100%; gap: 6px; }
+  .controls > .actions > select { width: 100%; flex-basis: 100%; }
   nav { padding: 6px; border: 0; }
   nav button { flex: none; width: auto; gap: 8px; padding: 8px; }
   nav small { display: none; }
