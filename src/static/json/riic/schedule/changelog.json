@@ -18,7 +18,7 @@
     },
     "yield": {
       "label": "收益计算器",
-      "version": "v20261203.0832"
+      "version": "v20261220.0843"
     },
     "recommendation": {
       "label": "调试信息",
@@ -26,6 +26,21 @@
     }
   },
   "entries": [
+    {
+      "date": "2026-12-20",
+      "version": "v20261220.0843",
+      "items": [
+        {
+          "module": "收益计算器",
+          "type": "fix",
+          "level": 4,
+          "description": "修正回收站额外池长期产出占比偏高的问题，按触发保底后进度清零的规则计算预期收益",
+          "authors": [
+            "Nspace-U"
+          ]
+        }
+      ]
+    },
     {
       "date": "2026-12-05",
       "version": "v20261205.1423",

@@ -1198,33 +1198,55 @@ function Mt(e, t, n = A) {
 //#endregion
 //#region src/utils/efficiency/recycling.ts
 var Nt = "精英材料";
-function Pt(e) {
+function Pt(e, t) {
+	for (; t > 0;) {
+		let n = e % t;
+		e = t, t = n;
+	}
+	return e;
+}
+function Ft(e, t) {
+	let n = /* @__PURE__ */ new Map(), r = 0;
+	for (let { extraPoolValueChange: t, weight: i } of e.normalItems) t <= 0 || i <= 0 || (n.set(t, (n.get(t) ?? 0) + i), r += i);
+	if (r === 0 || e.extraPoolRequirement <= 0) return 0;
+	let i = [...n.keys()].reduce(Pt), a = Math.ceil(e.extraPoolRequirement / i), o = Array.from(n, ([e, t]) => ({
+		steps: e / i,
+		weight: t
+	})), s = new Float64Array(a + 1);
+	for (let e = 1; e <= a; e++) {
+		let n = t;
+		for (let { steps: t, weight: r } of o) n += r * s[Math.max(0, e - t)];
+		s[e] = n / r;
+	}
+	return 1 / (s[a] + 1);
+}
+function It(e) {
 	let t = e?.outputPool;
 	if (!t) return [];
 	let n = t.normalItems.reduce((e, t) => e + t.weight, 0), r = t.extraItems.reduce((e, t) => e + t.weight, 0);
 	if (n <= 0 || r <= 0) return [];
-	let i = t.normalItems.reduce((e, t) => e + t.weight * t.extraPoolValueChange, 0) / n, a = i > 0 ? t.extraPoolRequirement / i : Infinity, o = Number.isFinite(a) && a > 0 ? 1 / (a + 1) : 0, s = 1 - o, c = /* @__PURE__ */ new Map();
-	function l(e, t, n) {
+	let i = Ft(t, n), a = 1 - i, o = /* @__PURE__ */ new Map();
+	function s(e, t, n) {
 		e.forEach((e) => {
-			let r = n * (e.weight / t) * e.count, i = c.get(e.itemId);
-			c.set(e.itemId, {
+			let r = n * (e.weight / t) * e.count, i = o.get(e.itemId);
+			o.set(e.itemId, {
 				itemId: e.itemId,
 				name: e.name,
 				amount: (i?.amount ?? 0) + r
 			});
 		});
 	}
-	return l(t.normalItems, n, s), l(t.extraItems, r, o), [...c.values()];
+	return s(t.normalItems, n, a), s(t.extraItems, r, i), [...o.values()];
 }
-function Ft(e, t) {
-	return Pt(e).map((e) => ({
+function Lt(e, t) {
+	return It(e).map((e) => ({
 		itemId: e.itemId,
 		name: e.name,
 		amountPerHour: e.amount * t
 	}));
 }
-function It(e, t) {
-	let n = Pt(e), r = n.reduce((e, t) => e + t.amount, 0);
+function Rt(e, t) {
+	let n = It(e), r = n.reduce((e, t) => e + t.amount, 0);
 	if (r <= 0) return null;
 	let i = 0;
 	for (let e of n) {
@@ -1236,13 +1258,13 @@ function It(e, t) {
 }
 //#endregion
 //#region src/utils/sanity.ts
-var Lt = 3, Rt = 1e3, zt = 500, Bt = {
+var zt = 3, Bt = 1e3, Vt = 500, Ht = {
 	lmd: .0036,
 	goldExperienceRatio: 1.2,
 	orundum: .75,
 	credit: 5.3271 / 129,
 	recruitRefresh: 19.0787820209763
-}, Vt = [
+}, Ut = [
 	{
 		resource: "龙门币",
 		label: "龙门币",
@@ -1268,7 +1290,7 @@ var Lt = 3, Rt = 1e3, zt = 500, Bt = {
 		resource: "中级作战记录",
 		label: "中级作战记录（经验）",
 		amountUnit: "经验",
-		amountFactor: Rt,
+		amountFactor: Bt,
 		value: (e) => e.experience
 	},
 	{
@@ -1307,11 +1329,11 @@ var Lt = 3, Rt = 1e3, zt = 500, Bt = {
 		value: (e) => e.originiumShard
 	}
 ];
-function Ht(e) {
+function Wt(e) {
 	return e * 60 / 3;
 }
-function Ut(e) {
-	let t = e.goldExperienceRatio > 0 ? e.lmd / e.goldExperienceRatio : 0, n = t * Rt, r = j("中级作战记录", void 0)?.hours ?? 0, i = j("赤金", void 0)?.hours ?? 0, a = Ht(r), o = a > 0 ? n / a : 0, s = o * Ht(i), c = (Ue.productAmount * e.orundum - Ht(Ue.hours) * o) / Ue.materialAmount;
+function Gt(e) {
+	let t = e.goldExperienceRatio > 0 ? e.lmd / e.goldExperienceRatio : 0, n = t * Bt, r = j("中级作战记录", void 0)?.hours ?? 0, i = j("赤金", void 0)?.hours ?? 0, a = Wt(r), o = a > 0 ? n / a : 0, s = o * Wt(i), c = (Ue.productAmount * e.orundum - Wt(Ue.hours) * o) / Ue.materialAmount;
 	return {
 		lmd: e.lmd,
 		goldExperienceRatio: e.goldExperienceRatio,
@@ -1325,23 +1347,23 @@ function Ut(e) {
 		recycleItemSanity: e.recycleItemSanity ?? null
 	};
 }
-function Wt(e, t, n) {
+function Kt(e, t, n) {
 	if (n === 0) return;
 	let r = k(t);
 	e[r] = (e[r] ?? 0) + n;
 }
-function Gt(e, t, n) {
+function qt(e, t, n) {
 	let r = t.effectiveAmountPerHour ?? t.amountPerHour;
-	t.product === "线索" ? Wt(e, "信用", r * n * (t.conversion?.amountPerUnit ?? 0)) : Wt(e, t.product, r * n);
+	t.product === "线索" ? Kt(e, "信用", r * n * (t.conversion?.amountPerUnit ?? 0)) : Kt(e, t.product, r * n);
 	let i = t.effectiveMaterialPerHour ?? t.materialPerHour ?? {};
 	Object.entries(i).forEach(([t, r]) => {
-		Wt(e, t, r * n);
+		Kt(e, t, r * n);
 	});
 }
-function Kt(e, t) {
+function Jt(e, t) {
 	let n = [], r = 0, i = t.materials ?? {};
 	return {
-		items: [...Vt.filter((e) => !Object.hasOwn(i, e.resource)), ...Object.entries(i).map(([e, t]) => ({
+		items: [...Ut.filter((e) => !Object.hasOwn(i, e.resource)), ...Object.entries(i).map(([e, t]) => ({
 			resource: e,
 			label: e,
 			amountUnit: e,
@@ -1372,18 +1394,18 @@ function Kt(e, t) {
 		missing: n
 	};
 }
-function qt() {
-	return Vt;
+function Yt() {
+	return Ut;
 }
 //#endregion
 //#region src/utils/efficiency/calculate.ts
-function Jt(e) {
+function Xt(e) {
 	return e.ruleset ?? A;
 }
-function Yt(e) {
-	return e.effect.stat === "facBase" || xr(e);
+function Zt(e) {
+	return e.effect.stat === "facBase" || Cr(e);
 }
-function Xt(e, t, n, r, i, a, o) {
+function Qt(e, t, n, r, i, a, o) {
 	let s = ie(n, t);
 	return v({
 		operatorId: s?.id ?? t,
@@ -1397,13 +1419,13 @@ function Xt(e, t, n, r, i, a, o) {
 		dormitoryDefaultIncludesMoodRecovery: o
 	});
 }
-function Zt(e, t) {
+function $t(e, t) {
 	let n = Number(e.unlock?.value ?? 0);
 	return e.unlock?.type === "level" ? (t.level ?? 30) >= n : (t.elite ?? 0) >= n;
 }
-function Qt(e, t, n, r) {
+function en(e, t, n, r) {
 	let i = t ? t.chains.filter((e) => e.room === n).flatMap((e) => {
-		let t = e.stages.filter((e) => Zt(e, r)).at(-1);
+		let t = e.stages.filter((e) => $t(e, r)).at(-1);
 		return t ? t.effects.map((e) => ({
 			skill: t.name,
 			effect: e
@@ -1418,7 +1440,7 @@ function Qt(e, t, n, r) {
 		}
 	}] : i;
 }
-function $t(e, t, n, r = !1, i = !1) {
+function tn(e, t, n, r = !1, i = !1) {
 	let a = Ge(e.layout), o = t.ruleset ?? A, s = Se(e);
 	return e.plans.map((c, l) => {
 		let u = Math.max(0, Number(s.durations[l] ?? c.duration ?? o.defaultDurationMinutes) / 60), d = [], f = [], p = [];
@@ -1427,7 +1449,7 @@ function $t(e, t, n, r = !1, i = !1) {
 				if (!e) return;
 				let u = ie(t, e);
 				!u && !pe(e, t) && p.push(`队列 ${l + 1}：找不到干员“${e}”的技能数据`);
-				let m = Tt(o, e), h = pe(e, t), g = Xt(n, e, t, a, m, r, i), _ = {
+				let m = Tt(o, e), h = pe(e, t), g = Qt(n, e, t, a, m, r, i), _ = {
 					...m,
 					elite: g.elite,
 					level: g.level
@@ -1439,7 +1461,7 @@ function $t(e, t, n, r = !1, i = !1) {
 					state: _,
 					profile: u,
 					skillFile: u?.skillFile,
-					selected: Qt(e, u?.skillFile, a.type, _).filter(({ effect: e }) => !c || e.stat === "tradeOrder" && e.order?.type !== "tailor"),
+					selected: en(e, u?.skillFile, a.type, _).filter(({ effect: e }) => !c || e.stat === "tradeOrder" && e.order?.type !== "tailor"),
 					explicitMood: !c && !h && Object.prototype.hasOwnProperty.call(m, "mood"),
 					moodStart: c || h ? 24 : P(m.mood ?? 24),
 					moodEnd: c || h ? 24 : P(m.mood ?? 24),
@@ -1480,14 +1502,14 @@ function $t(e, t, n, r = !1, i = !1) {
 function I(e) {
 	return Re.includes(e.facility.type);
 }
-function en(e, t) {
+function nn(e, t) {
 	return e.facility.type !== "dormitory" && !pe(e.name, t);
 }
-function tn(e) {
+function rn(e) {
 	return e.placements.find((e) => e.name === "菲亚梅塔" && e.facility.type === "dormitory");
 }
-function nn(e, t, n) {
-	let r = {}, i = Tt(r, mt), a = Xt(e.settings.progressionProfile, mt, e.catalog, t, i, e.settings.treatSkillsAsUnlocked ?? !1, e.settings.dormitoryDefaultIncludesMoodRecovery ?? !1), o = {
+function an(e, t, n) {
+	let r = {}, i = Tt(r, mt), a = Qt(e.settings.progressionProfile, mt, e.catalog, t, i, e.settings.treatSkillsAsUnlocked ?? !1, e.settings.dormitoryDefaultIncludesMoodRecovery ?? !1), o = {
 		...i,
 		elite: a.elite,
 		level: a.level
@@ -1500,7 +1522,7 @@ function nn(e, t, n) {
 		state: o,
 		profile: s,
 		skillFile: s?.skillFile,
-		selected: Qt(mt, s?.skillFile, "dormitory", o),
+		selected: en(mt, s?.skillFile, "dormitory", o),
 		explicitMood: !1,
 		moodStart: 24,
 		moodEnd: 24,
@@ -1511,7 +1533,7 @@ function nn(e, t, n) {
 		fiammettaForced: !1
 	};
 }
-function rn(e, t, n) {
+function on(e, t, n) {
 	let r = (t, n) => !e.placements.some((e) => e.facility.id === t.id && e.index === n), i = e.facilities.find((e) => e.id === n?.facilityId);
 	if (t === "queue" && i?.type === "dormitory" && n && r(i, n.slotIndex)) return {
 		facility: i,
@@ -1526,14 +1548,14 @@ function rn(e, t, n) {
 		};
 	}
 }
-function an(e) {
-	let t = Zn(e[0]?.settings ?? {}), n = e.findIndex((e, t) => Qn(e, t));
+function sn(e) {
+	let t = $n(e[0]?.settings ?? {}), n = e.findIndex((e, t) => er(e, t));
 	if (n < 0) return;
 	let r, i = t === "queue" ? n : 0;
 	e.forEach((n, a) => {
 		let o = e[(i + a) % e.length];
 		if (!o) return;
-		let s = tn(o);
+		let s = rn(o);
 		if (s) {
 			r = {
 				facilityId: s.facility.id,
@@ -1541,8 +1563,8 @@ function an(e) {
 			};
 			return;
 		}
-		let c = rn(o, t, t === "queue" ? r : void 0);
-		c && (o.placements.push(nn(o, c.facility, c.slotIndex)), r = {
+		let c = on(o, t, t === "queue" ? r : void 0);
+		c && (o.placements.push(an(o, c.facility, c.slotIndex)), r = {
 			facilityId: c.facility.id,
 			slotIndex: c.slotIndex
 		});
@@ -1554,37 +1576,37 @@ function L(e) {
 function R(e, t) {
 	return e.placements.filter((e) => e.facility.id === t.id);
 }
-function on(e, t) {
+function cn(e, t) {
 	return e.placements.filter((e) => e.facility.type === t);
 }
 function z(e, t = !1) {
 	return !t || e.moodStart > 1e-6;
 }
-function sn(e, t, n) {
+function ln(e, t, n) {
 	if (bt.has(e.stat) || e.stat === "facilityCount" || e.stat === "skillTagConvert") return [void 0];
 	if (e.target === "training" || e.target === "processing") return [];
 	if (e.target === "any") return e.facilities?.length ? n.filter((t) => e.facilities?.includes(t.type)) : n.filter((e) => Re.includes(e.type) || e.type === "dormitory");
 	let r = e.target, i = n.filter((e) => e.type === r);
 	return i.length === 0 ? [] : t.facility.type === r ? [t.facility] : i;
 }
-function cn(e, t, n = "ge") {
+function un(e, t, n = "ge") {
 	return n === "gt" ? e > t : n === "le" ? e <= t : n === "lt" ? e < t : e >= t;
 }
-function ln(e, t) {
+function dn(e, t) {
 	return typeof t == "number" ? t : t ? e.basePoints[t] ?? 0 : 0;
 }
-function un(e, t, n, r, i) {
+function fn(e, t, n, r, i) {
 	return i.terms[n]?.members?.includes(t) ? !0 : r.active.some((r) => r.effect.stat === "skillTagConvert" && r.effect.tagTo === n && r.owner.facility.id === e.facility.id && r.effect.tagFrom?.some((e) => i.terms[e]?.members?.includes(t)) === !0);
 }
-function dn(e, t, n) {
-	return t === "same" ? R(e, n.facility) : t ? on(e, t) : [];
+function pn(e, t, n) {
+	return t === "same" ? R(e, n.facility) : t ? cn(e, t) : [];
 }
-function fn(e, t, n, r, i) {
+function mn(e, t, n, r, i) {
 	if (!e) return !0;
 	let a;
 	switch (e.type) {
 		case "opAtFacility":
-			a = dn(r, e.facility, t).some((t) => t.name === String(e.op ?? "") && z(t, e.moodCheck));
+			a = pn(r, e.facility, t).some((t) => t.name === String(e.op ?? "") && z(t, e.moodCheck));
 			break;
 		case "opInBase":
 			a = r.placements.some((t) => t.name === String(e.op ?? "") && (!e.facilities?.length || e.facilities.includes(t.facility.type)) && z(t, e.moodCheck));
@@ -1594,12 +1616,12 @@ function fn(e, t, n, r, i) {
 			break;
 		case "opGroupInFacility":
 		case "opGroupNotInFacility": {
-			let n = dn(r, e.facility, t).filter((t) => z(t, e.moodCheck)).filter((n) => !e.other || n.name !== t.name).some((t) => E(i, e.group, t.name));
+			let n = pn(r, e.facility, t).filter((t) => z(t, e.moodCheck)).filter((n) => !e.other || n.name !== t.name).some((t) => E(i, e.group, t.name));
 			a = e.type === "opGroupNotInFacility" ? !n : n;
 			break;
 		}
 		case "opGroupCountInFacility":
-			a = dn(r, e.facility, t).filter((t) => z(t, e.moodCheck)).filter((t) => E(i, e.group, t.name)).filter((n) => !e.other || n.name !== t.name).length >= Number(e.min ?? 1);
+			a = pn(r, e.facility, t).filter((t) => z(t, e.moodCheck)).filter((t) => E(i, e.group, t.name)).filter((n) => !e.other || n.name !== t.name).length >= Number(e.min ?? 1);
 			break;
 		case "opGroupCountInBase":
 			a = r.placements.filter((t) => !e.exclude?.includes(t.facility.type)).filter((t) => z(t, e.moodCheck)).filter((t) => E(i, e.group, t.name)).filter((n) => !e.other || n.name !== t.name).length >= Number(e.min ?? 1);
@@ -1613,17 +1635,17 @@ function fn(e, t, n, r, i) {
 			a = r.plan.rooms.meeting !== void 0 && r.settings.clueExchanging !== !1;
 			break;
 		case "moodCmp":
-			a = cn(t.moodStart, Number(e.value ?? 0), e.op);
+			a = un(t.moodStart, Number(e.value ?? 0), e.op);
 			break;
 		case "moodDrop":
-			a = cn(bn(t, r.durationHours), Number(e.value ?? 0), e.op ?? "gt");
+			a = un(Sn(t, r.durationHours), Number(e.value ?? 0), e.op ?? "gt");
 			break;
 		case "termCmp":
-			a = cn(ln(r, e.a), ln(r, e.b), e.op);
+			a = un(dn(r, e.a), dn(r, e.b), e.op);
 			break;
 		case "statCmp": {
 			let i = `${n?.id ?? t.facility.id}:${e.stat ?? ""}`, o = n?.type === "hire" ? qe(n.type, n.level, r.ruleset) : 0;
-			a = cn(r.statValues.get(i) ?? 0, Number(e.value ?? 0) + o, e.op);
+			a = un(r.statValues.get(i) ?? 0, Number(e.value ?? 0) + o, e.op);
 			break;
 		}
 		case "workHours":
@@ -1633,46 +1655,46 @@ function fn(e, t, n, r, i) {
 	}
 	return e.negate ? !a : a;
 }
-function pn(e, t) {
+function hn(e, t) {
 	return e.facilities.filter((e) => e.type === t).length + e.active.filter((e) => e.effect.stat === "facilityCount" && e.effect.target === t).reduce((e, t) => e + Number(t.effect.value ?? 0), 0);
 }
-function mn(e, t) {
+function gn(e, t) {
 	return Math.max(0, e.settings.tradeOrderCount?.[t.id] ?? 0);
 }
-function hn(e, t) {
+function _n(e, t) {
 	return t ? e.basePoints[t] ?? 0 : 0;
 }
-function gn(e, t) {
+function vn(e, t) {
 	return e.selected.some((e) => e.skill === t && (e.effect.per?.source === "moodDrop" || e.effect.condition?.type === "moodDrop"));
 }
 function B(e) {
-	return gn(e.owner, e.skill);
-}
-function _n(e, t) {
-	return e.moodStart <= 1e-6 ? 0 : e.costRate > 1e-6 ? Math.min(t, e.moodStart / e.costRate) : t;
-}
-function vn(e, t) {
-	return P(e.moodStart - e.costRate * t);
+	return vn(e.owner, e.skill);
 }
 function yn(e, t) {
-	return 24 - vn(e, t);
+	return e.moodStart <= 1e-6 ? 0 : e.costRate > 1e-6 ? Math.min(t, e.moodStart / e.costRate) : t;
 }
 function bn(e, t) {
+	return P(e.moodStart - e.costRate * t);
+}
+function xn(e, t) {
+	return 24 - bn(e, t);
+}
+function Sn(e, t) {
 	if (t <= 1e-6) return 0;
-	let n = _n(e, t);
-	return n <= 1e-6 ? 0 : (yn(e, 0) + yn(e, n)) / 2 * (n / t);
+	let n = yn(e, t);
+	return n <= 1e-6 ? 0 : (xn(e, 0) + xn(e, n)) / 2 * (n / t);
 }
 function V(e) {
 	return Number(e.value ?? 0) + Number(e.baseValue ?? 0);
 }
-function xn(e, t, n, r, i, a, o) {
-	let s = r === "any" || !n ? t.facility : n, c = (e) => e === "same" || !e ? R(i, s) : on(i, e), l = 0;
+function Cn(e, t, n, r, i, a, o) {
+	let s = r === "any" || !n ? t.facility : n, c = (e) => e === "same" || !e ? R(i, s) : cn(i, e), l = 0;
 	switch (e.source) {
 		case "basePoint":
-			l = hn(i, e.term);
+			l = _n(i, e.term);
 			break;
 		case "facilityCount":
-			l = pn(i, e.facility ?? "power");
+			l = hn(i, e.facility ?? "power");
 			break;
 		case "facilityLevel":
 			l = i.facilities.filter((t) => t.type === (e.facility ?? "trading")).reduce((e, t) => e + t.level, 0);
@@ -1721,11 +1743,11 @@ function xn(e, t, n, r, i, a, o) {
 			break;
 		case "skillOwners": {
 			let t = a.terms[e.term ?? ""]?.members ?? [];
-			l = on(i, "control").filter((t) => z(t, e.moodCheck)).filter((e) => e.selected.some((e) => t.includes(e.skill))).length;
+			l = cn(i, "control").filter((t) => z(t, e.moodCheck)).filter((e) => e.selected.some((e) => t.includes(e.skill))).length;
 			break;
 		}
 		case "skillTagCount":
-			l = c(e.facility).filter((t) => z(t, e.moodCheck)).reduce((t, n) => t + n.selected.filter(({ skill: t }) => un(n, t, e.tag ?? "", i, a)).length, 0);
+			l = c(e.facility).filter((t) => z(t, e.moodCheck)).reduce((t, n) => t + n.selected.filter(({ skill: t }) => fn(n, t, e.tag ?? "", i, a)).length, 0);
 			break;
 		case "stat": {
 			let r = e.stat ?? "", i = n?.id ?? t.facility.id, a = e.statScope === "targetFacility" ? o.bonusByFacility : o.sameFacilityBonusByFacility ?? o.bonusByFacility;
@@ -1745,21 +1767,21 @@ function xn(e, t, n, r, i, a, o) {
 			break;
 		}
 		case "moodDrop":
-			l = bn(t, i.durationHours);
+			l = Sn(t, i.durationHours);
 			break;
 		case "orderCount":
-			l = n ? mn(i, n) : 0;
+			l = n ? gn(i, n) : 0;
 			break;
 		case "orderLimitNet":
 			l = o.capBoosts.orderLimit ? Object.values(o.capBoosts.orderLimit).reduce((e, t) => e + t, 0) : 0;
 			break;
 		case "droneLimit":
-			l = Jt(a).droneLimit;
+			l = Xt(a).droneLimit;
 			break;
 		case "manuRecipes":
 			l = new Set(i.facilities.filter((e) => e.type === "manufacture").map((e) => {
 				let t = F(i.document, i.index, e);
-				return j(t.product, t.sourceMaterial, Jt(a))?.recipe;
+				return j(t.product, t.sourceMaterial, Xt(a))?.recipe;
 			}).filter((e) => !!e)).size;
 			break;
 		case "abyssalBoost": {
@@ -1779,7 +1801,7 @@ function xn(e, t, n, r, i, a, o) {
 		times: d
 	};
 }
-function Sn(e, t, n) {
+function wn(e, t, n) {
 	let r = 0, i = [];
 	for (let a = 1; a <= Math.ceil(t); a += 1) {
 		let o = Math.max(0, Math.min(1, t - (a - 1))), s = Math.min(e.startValue + (n + a - e.startHours) * e.step, e.cap);
@@ -1794,29 +1816,29 @@ function Sn(e, t, n) {
 		steps: i
 	};
 }
-function Cn(e, t) {
+function Tn(e, t) {
 	let n = Math.max(M, Number(e.per) || 1), r = e.floor ?? !0 ? Math.max(0, Math.floor(t / n)) : Math.max(0, t / n), i = r * (Number(e.value) || 0);
 	return e.capUnit === "value" ? Math.min(i, Number(e.cap ?? Infinity)) : e.cap === void 0 ? i : Math.min(r, e.cap) * (Number(e.value) || 0);
 }
-function wn(e, t) {
-	let n = cn(t, Number(e.value ?? 0), e.op ?? "gt");
+function En(e, t) {
+	let n = un(t, Number(e.value ?? 0), e.op ?? "gt");
 	return e.negate ? !n : n;
 }
-function Tn(e, t, n, r, i, a) {
-	let { effect: o, owner: s } = e, c = On(i, a), l = _n(s, n.durationHours);
-	if (a > l + 1e-6 || a >= l - 1e-6 && vn(s, a) <= 1e-6) return 0;
+function Dn(e, t, n, r, i, a) {
+	let { effect: o, owner: s } = e, c = An(i, a), l = yn(s, n.durationHours);
+	if (a > l + 1e-6 || a >= l - 1e-6 && bn(s, a) <= 1e-6) return 0;
 	let u;
-	if (u = o.per?.source === "moodDrop" ? V(o) + Cn(o.per, yn(s, a)) : o.curve ? Math.min(o.curve.startValue + (s.workHoursBefore + a - o.curve.startHours) * o.curve.step, o.curve.cap) : o.per ? V(o) + xn(o.per, s, t, o.target, n, r, c).value : V(o), o.condition?.type === "moodDrop" && !wn(o.condition, yn(s, a))) return 0;
+	if (u = o.per?.source === "moodDrop" ? V(o) + Tn(o.per, xn(s, a)) : o.curve ? Math.min(o.curve.startValue + (s.workHoursBefore + a - o.curve.startHours) * o.curve.step, o.curve.cap) : o.per ? V(o) + Cn(o.per, s, t, o.target, n, r, c).value : V(o), o.condition?.type === "moodDrop" && !En(o.condition, xn(s, a))) return 0;
 	if (o.condition?.type === "workHours") {
 		let e = Number(o.condition.value ?? 0);
 		if (s.workHoursBefore + a < e) return 0;
 	}
 	return u;
 }
-function En(e, t) {
-	let { effect: n, owner: r } = e, i = _n(r, t), a = [0, i], o = r.costRate;
+function On(e, t) {
+	let { effect: n, owner: r } = e, i = yn(r, t), a = [0, i], o = r.costRate;
 	if (Math.abs(o) > 1e-6) {
-		let e = yn(r, 0), t = (t) => {
+		let e = xn(r, 0), t = (t) => {
 			let n = (t - e) / o;
 			n > 1e-6 && n < i - 1e-6 && a.push(n);
 		};
@@ -1832,17 +1854,17 @@ function En(e, t) {
 	}
 	return Array.from(new Set(a.map((e) => Math.max(0, e)))).sort((e, t) => e - t);
 }
-function Dn(e, t, n, r, i) {
+function kn(e, t, n, r, i) {
 	let a = n.durationHours;
 	if (a <= 1e-6) return 0;
-	let o = Array.from(/* @__PURE__ */ new Set([...En(e, a), ...(i.capacitySegments ?? []).flatMap(({ startHours: e, endHours: t }) => [e, t])])).sort((e, t) => e - t), s = 0;
+	let o = Array.from(/* @__PURE__ */ new Set([...On(e, a), ...(i.capacitySegments ?? []).flatMap(({ startHours: e, endHours: t }) => [e, t])])).sort((e, t) => e - t), s = 0;
 	for (let a = 1; a < o.length; a += 1) {
 		let c = o[a - 1] ?? 0, l = o[a] ?? c;
-		l <= c + 1e-6 || (s += Tn(e, t, n, r, i, (c + l) / 2) * (l - c));
+		l <= c + 1e-6 || (s += Dn(e, t, n, r, i, (c + l) / 2) * (l - c));
 	}
 	return s / a;
 }
-function On(e, t) {
+function An(e, t) {
 	let n = e.capacitySegments, r = n?.find((e) => t >= e.startHours - 1e-6 && t < e.endHours - 1e-6) ?? (t <= (n?.at(-1)?.endHours ?? 0) + 1e-6 ? n?.at(-1) : void 0), i = e.bonusSegments?.find((e) => t >= e.startHours - 1e-6 && t < e.endHours - 1e-6) ?? (t <= (e.bonusSegments?.at(-1)?.endHours ?? 0) + 1e-6 ? e.bonusSegments?.at(-1) : void 0);
 	return !r && !i ? e : {
 		...e,
@@ -1853,19 +1875,19 @@ function On(e, t) {
 		} : {}
 	};
 }
-function kn(e, t, n, r, i) {
+function jn(e, t, n, r, i) {
 	let a = e.effect.per, o = i.bonusSegments;
 	if (a?.source !== "stat") return {
 		value: 0,
 		steps: []
 	};
 	if (!o) return {
-		value: V(e.effect) + xn(a, e.owner, t, e.effect.target, n, r, i).value,
+		value: V(e.effect) + Cn(a, e.owner, t, e.effect.target, n, r, i).value,
 		steps: []
 	};
 	let s = o.flatMap((o) => {
 		if (o.endHours <= o.startHours + 1e-6) return [];
-		let s = (o.startHours + o.endHours) / 2, c = On(i, s), l = B(e) ? Tn(e, t, n, r, c, s) : e.effect.condition?.type === "workHours" && e.owner.workHoursBefore + s < Number(e.effect.condition.value ?? 0) ? 0 : V(e.effect) + xn(a, e.owner, t, e.effect.target, n, r, c).value;
+		let s = (o.startHours + o.endHours) / 2, c = An(i, s), l = B(e) ? Dn(e, t, n, r, c, s) : e.effect.condition?.type === "workHours" && e.owner.workHoursBefore + s < Number(e.effect.condition.value ?? 0) ? 0 : V(e.effect) + Cn(a, e.owner, t, e.effect.target, n, r, c).value;
 		return [{
 			startHours: o.startHours,
 			endHours: o.endHours,
@@ -1877,9 +1899,9 @@ function kn(e, t, n, r, i) {
 		steps: s
 	};
 }
-function An(e, t, n, r, i) {
+function Mn(e, t, n, r, i) {
 	if (e.effect.per?.source !== "stat" || !i.bonusSegments) return;
-	let { steps: a } = kn(e, t, n, r, i), o = [];
+	let { steps: a } = jn(e, t, n, r, i), o = [];
 	if (a.forEach((e) => {
 		let t = o[o.length - 1];
 		t && Math.abs(t.value - e.value) <= 1e-6 ? t.endHours = e.endHours : o.push({ ...e });
@@ -1889,16 +1911,16 @@ function An(e, t, n, r, i) {
 		steps: o
 	};
 }
-function jn(e, t, n, r, i) {
+function Nn(e, t, n, r, i) {
 	let a = n.durationHours, o = i.capacitySegments;
 	return a <= 1e-6 || !o || o.length === 0 ? 0 : o.reduce((a, o) => {
 		let s = Math.max(0, o.endHours - o.startHours);
 		if (s <= 1e-6) return a;
-		let c = On(i, (o.startHours + o.endHours) / 2), l = xn(e.effect.per, e.owner, t, e.effect.target, n, r, c);
+		let c = An(i, (o.startHours + o.endHours) / 2), l = Cn(e.effect.per, e.owner, t, e.effect.target, n, r, c);
 		return a + (V(e.effect) + l.value) * s;
 	}, 0) / a;
 }
-function Mn(e, t) {
+function Pn(e, t) {
 	if (e.effect.condition?.type !== "workHours") return;
 	let n = Number(e.effect.condition.value ?? 0);
 	return {
@@ -1907,28 +1929,28 @@ function Mn(e, t) {
 	};
 }
 function H(e, t, n, r, i) {
-	if (e.effect.per?.source === "stat" && i.bonusSegments) return kn(e, t, n, r, i).value;
-	if (B(e)) return Dn(e, t, n, r, i);
-	if ((e.effect.per?.source === "facCap" || e.effect.per?.source === "capTier") && (i.capacitySegments?.length ?? 0) > 1) return jn(e, t, n, r, i);
+	if (e.effect.per?.source === "stat" && i.bonusSegments) return jn(e, t, n, r, i).value;
+	if (B(e)) return kn(e, t, n, r, i);
+	if ((e.effect.per?.source === "facCap" || e.effect.per?.source === "capTier") && (i.capacitySegments?.length ?? 0) > 1) return Nn(e, t, n, r, i);
 	let { effect: a, owner: o } = e, s;
-	s = a.curve ? Sn(a.curve, n.durationHours, o.workHoursBefore).value : a.per ? V(a) + xn(a.per, o, t, a.target, n, r, i).value : V(a);
-	let c = Mn(e, n);
+	s = a.curve ? wn(a.curve, n.durationHours, o.workHoursBefore).value : a.per ? V(a) + Cn(a.per, o, t, a.target, n, r, i).value : V(a);
+	let c = Pn(e, n);
 	return c && (s *= n.durationHours > 1e-6 ? c.activeHours / n.durationHours : 0), s;
 }
-function Nn(e, t, n, r, i, a) {
-	if (B(e)) return Tn(e, t, n, r, i, a);
+function Fn(e, t, n, r, i, a) {
+	if (B(e)) return Dn(e, t, n, r, i, a);
 	if (e.effect.condition?.type === "workHours" && e.owner.workHoursBefore + a < Number(e.effect.condition.value ?? 0)) return 0;
-	let o = On(i, a);
+	let o = An(i, a);
 	if (e.effect.curve) {
 		let t = Math.max(1, Math.ceil(a));
 		return Math.min(e.effect.curve.startValue + (e.owner.workHoursBefore + t - e.effect.curve.startHours) * e.effect.curve.step, e.effect.curve.cap);
 	}
-	return e.effect.per ? V(e.effect) + xn(e.effect.per, e.owner, t, e.effect.target, n, r, o).value : V(e.effect);
+	return e.effect.per ? V(e.effect) + Cn(e.effect.per, e.owner, t, e.effect.target, n, r, o).value : V(e.effect);
 }
-function Pn(e, t) {
-	let { effect: n, owner: r } = e, i = Mn(e, t);
+function In(e, t) {
+	let { effect: n, owner: r } = e, i = Pn(e, t);
 	if (n.curve) {
-		let e = Sn(n.curve, t.durationHours, r.workHoursBefore);
+		let e = wn(n.curve, t.durationHours, r.workHoursBefore);
 		return {
 			type: "curve",
 			beforeHours: r.workHoursBefore,
@@ -1950,21 +1972,21 @@ function Pn(e, t) {
 		baseValue: Number(n.value ?? 0) + Number(n.baseValue ?? 0)
 	};
 }
-function Fn(e, t, n, r) {
+function Ln(e, t, n, r) {
 	let { effect: i, owner: a } = e;
 	return !(e.target?.id !== n.id || i.other && t.name === a.name || i.scope === "op" && t.name !== i.op || i.scope === "room" && t.facility.id !== a.facility.id || i.moodBelow !== void 0 && !(t.moodStart < Number(i.moodBelow)) || i.scopeGroup && !E(r, i.scopeGroup, t.name) || !i.scope && i.target !== "any" && t.name !== a.name);
 }
-function In(e, t, n, r) {
-	return Fn(e, t, n, r) && (!e.effect.group || E(r, e.effect.group, t.name));
+function Rn(e, t, n, r) {
+	return Ln(e, t, n, r) && (!e.effect.group || E(r, e.effect.group, t.name));
 }
-function Ln(e, t) {
+function zn(e, t) {
 	return e.owner.name === t.name ? e.effect.scope === "self" ? !0 : e.effect.scope === "op" ? e.effect.op === t.name : e.effect.scope === void 0 && e.effect.target !== "any" : !1;
 }
-function Rn(e, t, n = !1) {
+function Bn(e, t, n = !1) {
 	let r = [], i = (i, a) => {
 		L(i) && i.selected.forEach(({ skill: o, effect: s }) => {
-			n && s.condition?.type === "statCmp" || sn(s, i, e.facilities).forEach((e) => {
-				(s.condition?.type === "moodDrop" && (N.has(s.stat) || yt.has(s.stat)) || fn(s.condition, i, e, a, t)) && r.push({
+			n && s.condition?.type === "statCmp" || ln(s, i, e.facilities).forEach((e) => {
+				(s.condition?.type === "moodDrop" && (N.has(s.stat) || yt.has(s.stat)) || mn(s.condition, i, e, a, t)) && r.push({
 					owner: i,
 					effect: s,
 					skill: o,
@@ -1980,33 +2002,33 @@ function Rn(e, t, n = !1) {
 	} : e;
 	return e.runOrderPlacements.forEach((e) => i(e, a)), r;
 }
-function zn(e, t) {
+function Vn(e, t) {
 	if (typeof e.cluePreference == "number" || e.cluePreference === "unowned" || e.cluePreference === "owned") return e.cluePreference;
 	let n = e.text ?? "";
-	return n.includes("尚未拥有") ? "unowned" : n.includes("已经拥有") ? "owned" : Object.entries(Jt(t).cluePreferenceByFaction).find(([e]) => n.includes(e))?.[1];
+	return n.includes("尚未拥有") ? "unowned" : n.includes("已经拥有") ? "owned" : Object.entries(Xt(t).cluePreferenceByFaction).find(([e]) => n.includes(e))?.[1];
 }
-function Bn(e) {
+function Hn(e) {
 	return typeof e == "number" ? e : e === "unowned" ? 8 : 9;
 }
-function Vn(e) {
-	return [...new Set(e)].sort((e, t) => Bn(e) - Bn(t));
+function Un(e) {
+	return [...new Set(e)].sort((e, t) => Hn(e) - Hn(t));
 }
-function Hn(e, t) {
+function Wn(e, t) {
 	let n = /* @__PURE__ */ new Map();
 	e.active.forEach((r) => {
 		if (r.target?.id !== t.id || r.effect.stat !== "clueChance") return;
-		let i = zn(r.effect, e.catalog);
+		let i = Vn(r.effect, e.catalog);
 		if (i === void 0) return;
 		let a = n.get(r.owner.name) ?? [];
 		a.push(i), n.set(r.owner.name, a);
 	});
-	let r = Object.fromEntries([...n.entries()].map(([e, t]) => [e, Vn(t)]));
+	let r = Object.fromEntries([...n.entries()].map(([e, t]) => [e, Un(t)]));
 	return {
-		preferences: Vn(Object.values(r).flat()),
+		preferences: Un(Object.values(r).flat()),
 		byOperator: r
 	};
 }
-function Un(e, t) {
+function Gn(e, t) {
 	let n = e.active.flatMap((n) => {
 		let r = n.target;
 		if (!r || r.type !== "dormitory" || n.effect.stat !== "moodRecover") return [];
@@ -2016,7 +2038,7 @@ function Un(e, t) {
 				operator: n.owner.name,
 				skill: n.skill,
 				facilityId: r.id,
-				value: H(n, r, e, t, gr()),
+				value: H(n, r, e, t, vr()),
 				...i.scope === void 0 ? {} : { scope: i.scope },
 				...i.op === void 0 ? {} : { op: i.op },
 				...i.moodBelow === void 0 ? {} : { moodBelow: i.moodBelow },
@@ -2037,11 +2059,11 @@ function Un(e, t) {
 		r.push(t.contribution);
 	}), r;
 }
-function Wn(e, t, n) {
+function Kn(e, t, n) {
 	let r = e[t] ?? (e[t] = []), i = r.find((e) => e.kind === n.kind && e.operator === n.operator && e.skill === n.skill && e.facility === n.facility && e.facilityIndex === n.facilityIndex && e.slotIndex === n.slotIndex && e.from === n.from && e.rate === n.rate);
 	i ? i.value += n.value : r.push(n);
 }
-function Gn(e) {
+function qn(e) {
 	let t = e.filter((e) => e.effect.stat === "basePointConvert" && !!e.effect.from && !!e.effect.to), n = [];
 	for (; t.length > 0;) {
 		let e = t.findIndex((e) => !t.some((t) => t !== e && t.effect.to === e.effect.from)), [r] = t.splice(e >= 0 ? e : 0, 1);
@@ -2049,16 +2071,16 @@ function Gn(e) {
 	}
 	return n;
 }
-function Kn(e) {
+function Jn(e) {
 	return e.effect.stat === "basePointGain" && e.effect.per?.source === "basePoint" && e.effect.per.term === e.effect.term;
 }
-function qn(e, t, n, r) {
+function Yn(e, t, n, r) {
 	let i = {}, a = {};
 	return e.basePoints = i, e.facilities.filter((e) => e.type === "manufacture").filter((t) => {
 		let n = F(e.document, e.index, t);
 		return j(n.product, n.sourceMaterial, e.ruleset)?.recipe === "贵金属";
 	}).forEach((e) => {
-		i["cc.t.flow_gold"] = (i["cc.t.flow_gold"] ?? 0) + 1, Wn(a, "cc.t.flow_gold", {
+		i["cc.t.flow_gold"] = (i["cc.t.flow_gold"] ?? 0) + 1, Kn(a, "cc.t.flow_gold", {
 			kind: "gain",
 			operator: "生产赤金",
 			facility: "manufacture",
@@ -2066,11 +2088,11 @@ function qn(e, t, n, r) {
 			slotIndex: 0,
 			value: 1
 		});
-	}), e.basePoints = { ...i }, t.filter(Kn).forEach((t) => {
+	}), e.basePoints = { ...i }, t.filter(Jn).forEach((t) => {
 		let o = t.effect.term;
 		if (!o) return;
 		let s = H(t, t.target, e, n, r);
-		i[o] = (i[o] ?? 0) + s, s > 1e-6 && Wn(a, o, {
+		i[o] = (i[o] ?? 0) + s, s > 1e-6 && Kn(a, o, {
 			kind: "gain",
 			operator: t.owner.name,
 			skill: t.skill,
@@ -2079,11 +2101,11 @@ function qn(e, t, n, r) {
 			slotIndex: t.owner.index,
 			value: s
 		});
-	}), e.basePoints = i, t.filter((e) => e.effect.stat === "basePointGain").filter((e) => !Kn(e)).forEach((t) => {
+	}), e.basePoints = i, t.filter((e) => e.effect.stat === "basePointGain").filter((e) => !Jn(e)).forEach((t) => {
 		let o = t.effect.term;
 		if (!o) return;
 		let s = H(t, t.target, e, n, r);
-		i[o] = (i[o] ?? 0) + s, s > 1e-6 && Wn(a, o, {
+		i[o] = (i[o] ?? 0) + s, s > 1e-6 && Kn(a, o, {
 			kind: "gain",
 			operator: t.owner.name,
 			skill: t.skill,
@@ -2092,11 +2114,11 @@ function qn(e, t, n, r) {
 			slotIndex: t.owner.index,
 			value: s
 		});
-	}), Gn(t).forEach((e) => {
+	}), qn(t).forEach((e) => {
 		let t = e.effect.from, n = e.effect.to;
 		if (!t || !n) return;
 		let r = Math.max(0, (i[t] ?? 0) * Number(e.effect.rate ?? 0));
-		i[n] = (i[n] ?? 0) + r, r > 1e-6 && Wn(a, n, {
+		i[n] = (i[n] ?? 0) + r, r > 1e-6 && Kn(a, n, {
 			kind: "convert",
 			operator: e.owner.name,
 			skill: e.skill,
@@ -2116,13 +2138,13 @@ function qn(e, t, n, r) {
 		})).sort((e, t) => ft(e, t, n.terms))
 	};
 }
-function Jn(e, t, n) {
+function Xn(e, t, n) {
 	let r = /* @__PURE__ */ new Map();
 	return e.facilities.forEach((i) => {
 		let a = {
 			capBoosts: {},
 			bonusByFacility: {}
-		}, o = yr(e, i), s = U(e, i, n, t, a, St, /* @__PURE__ */ new Set([...N, "facBase"]), "base"), c = U(e, i, n, t, a, o, N, "combination"), l = U(e, i, n, t, a, o, N, "combination", "stat"), u = R(e, i).reduce((t, n) => t + Ar(i, n, e.ruleset), 0), d = qe(i.type, i.level, e.ruleset);
+		}, o = xr(e, i), s = U(e, i, n, t, a, St, /* @__PURE__ */ new Set([...N, "facBase"]), "base"), c = U(e, i, n, t, a, o, N, "combination"), l = U(e, i, n, t, a, o, N, "combination", "stat"), u = R(e, i).reduce((t, n) => t + Mr(i, n, e.ruleset), 0), d = qe(i.type, i.level, e.ruleset);
 		if (i.type === "meeting") {
 			let t = e.facilities.filter((e) => e.type === "dormitory").reduce((e, t) => e + t.level * 1e3, 0);
 			d += Ye(t);
@@ -2130,7 +2152,7 @@ function Jn(e, t, n) {
 		r.set(`${i.id}:${i.type === "hire" ? "hireSpd" : i.type === "trading" ? "tradeSpd" : i.type === "manufacture" ? "manuProd" : i.type === "recycle" ? "recycleSpd" : "clueSpeed"}`, d + s.total + u + c.total + l.total);
 	}), r;
 }
-function Yn(e, t, n, r) {
+function Zn(e, t, n, r) {
 	if (pe(t.name, n) || !L(t) || !I(t)) return {
 		rate: 0,
 		details: []
@@ -2138,7 +2160,7 @@ function Yn(e, t, n, r) {
 	let i = [{
 		kind: "base",
 		value: 1
-	}], a = on(e, "control").filter((e) => L(e)).length, o = 1 - a * .05;
+	}], a = cn(e, "control").filter((e) => L(e)).length, o = 1 - a * .05;
 	if (a > 0 && i.push({
 		kind: "controlWorkers",
 		value: -a * .05,
@@ -2156,9 +2178,9 @@ function Yn(e, t, n, r) {
 		}));
 	}
 	let s = e.active.filter((e) => e.effect.stat === "zeroOpMood");
-	return Xn(e, t, n, r).flatMap(({ item: e, value: r }) => {
+	return Qn(e, t, n, r).flatMap(({ item: e, value: r }) => {
 		let i = e.effect.stat === "moodRecover" ? -r : r;
-		return s.some((r) => In(r, t, t.facility, n) && (Ln(e, t) || r.effect.target === "control" && r.target?.id === e.target?.id)) ? [] : [{
+		return s.some((r) => Rn(r, t, t.facility, n) && (zn(e, t) || r.effect.target === "control" && r.target?.id === e.target?.id)) ? [] : [{
 			cost: i,
 			detail: {
 				kind: "skill",
@@ -2175,9 +2197,9 @@ function Yn(e, t, n, r) {
 		details: i
 	};
 }
-function Xn(e, t, n, r) {
+function Qn(e, t, n, r) {
 	let i = [], a = /* @__PURE__ */ new Map();
-	e.active.filter((e) => e.effect.stat === "moodCost" || e.effect.stat === "moodRecover").filter((e) => Fn(e, t, t.facility, n)).forEach((o) => {
+	e.active.filter((e) => e.effect.stat === "moodCost" || e.effect.stat === "moodRecover").filter((e) => Ln(e, t, t.facility, n)).forEach((o) => {
 		let s = H(o, t.facility, e, n, r);
 		if (o.effect.stack !== "max") {
 			i.push({
@@ -2201,41 +2223,41 @@ function Xn(e, t, n, r) {
 		}), t && o.push(...e.get(t) ?? []);
 	}), o;
 }
-function Zn(e) {
+function $n(e) {
 	return e.fiammettaMode === "queue" ? "queue" : "direct";
 }
-function Qn(e, t) {
-	return (Zn(e.settings) === "queue" ? e.document.fiammetta?.queue?.[t] : t === 0 ? e.document.fiammetta?.direct : void 0)?.operators?.find(Boolean);
+function er(e, t) {
+	return ($n(e.settings) === "queue" ? e.document.fiammetta?.queue?.[t] : t === 0 ? e.document.fiammetta?.direct : void 0)?.operators?.find(Boolean);
 }
-function $n(e) {
+function tr(e) {
 	return e.fiammetta?.direct?.operators?.filter(Boolean) ?? [];
 }
-function er(e, t, n) {
-	return Zn(e.settings) === "queue" ? Qn(e, t) === n : $n(e.document).includes(n);
+function nr(e, t, n) {
+	return $n(e.settings) === "queue" ? er(e, t) === n : tr(e.document).includes(n);
 }
-function tr(e, t) {
-	return t.name === "菲亚梅塔" ? !1 : Zn(e.settings) === "queue" ? Qn(e, e.index) === t.name : $n(e.document).includes(t.name);
+function rr(e, t) {
+	return t.name === "菲亚梅塔" ? !1 : $n(e.settings) === "queue" ? er(e, e.index) === t.name : tr(e.document).includes(t.name);
 }
-function nr(e, t) {
+function ir(e, t) {
 	let n = e.placements.find((e) => e.name === "菲亚梅塔" && e.facility.type === "dormitory");
 	return n ? n.selected.filter(({ effect: e }) => e.stat === "moodRecover").reduce((r, { effect: i, skill: a }) => r + H({
 		owner: n,
 		effect: i,
 		skill: a,
 		target: n.facility
-	}, n.facility, e, t, gr()), 0) : 0;
+	}, n.facility, e, t, vr()), 0) : 0;
 }
-function rr(e, t) {
+function ar(e, t) {
 	e.forEach((e) => {
 		e.fiammettaWarnings = [];
 	});
-	let n = Zn(e[0]?.settings ?? {}), r = [];
+	let n = $n(e[0]?.settings ?? {}), r = [];
 	if (n === "queue") {
 		let i = 24;
 		return e.forEach((n, a) => {
-			let o = Qn(n, a), s = (a - 1 + e.length) % e.length, c = o ? e[s]?.placements.find((e) => e.name === o) : void 0, l = o ? c?.moodEnd ?? 24 : i;
+			let o = er(n, a), s = (a - 1 + e.length) % e.length, c = o ? e[s]?.placements.find((e) => e.name === o) : void 0, l = o ? c?.moodEnd ?? 24 : i;
 			o && i < 24 - 1e-6 && e.length > 1 && n.fiammettaWarnings.push(`菲亚梅塔在${a + 1}队列使用时心情未满`), o && (i = l);
-			let u = i, d = nr(n, t), f = d * n.durationHours > 1e-6 ? d * n.durationHours : 0, p = P(i + (d > 1e-6 ? f : 0));
+			let u = i, d = ir(n, t), f = d * n.durationHours > 1e-6 ? d * n.durationHours : 0, p = P(i + (d > 1e-6 ? f : 0));
 			n.fiammetta = {
 				...o ? { target: o } : {},
 				targetMood: l,
@@ -2253,9 +2275,9 @@ function rr(e, t) {
 			totalRecovery: r.reduce((e, t) => e + (t?.recoverHours ?? 0), 0)
 		};
 	}
-	let i = $n(e[0].document), a = 0, o = 0;
+	let i = tr(e[0].document), a = 0, o = 0;
 	return e.forEach((e) => {
-		let n = nr(e, t), s = n * e.durationHours;
+		let n = ir(e, t), s = n * e.durationHours;
 		o += s, e.placements.forEach((t) => {
 			i.includes(t.name) && I(t) && (a += t.costRate * e.durationHours);
 		}), e.fiammetta = {
@@ -2275,21 +2297,21 @@ function rr(e, t) {
 		totalRecovery: o
 	};
 }
-function ir(e, t, n) {
+function or(e, t, n) {
 	for (let r = 1; r <= e.length; r += 1) {
 		let i = e[(t + r) % e.length]?.placements.find((e) => e.name === n && I(e));
 		if (i) return i.fiammettaForced ? 24 : i.explicitMood ? P(i.state.mood ?? 24) : 24;
 	}
 	return 24;
 }
-function ar(e, t, n, r) {
+function sr(e, t, n, r) {
 	let { effect: i, owner: a } = e;
 	return !(e.target?.id !== n.id || i.other && t.name === a.name || i.scope === "self" && t.name !== a.name || i.scope === "op" && t.name !== i.op || i.scope === "room" && a.facility.type === "dormitory" && a.facility.id !== n.id || i.op && t.name !== i.op || i.moodBelow !== void 0 && !(t.moodStart < Number(i.moodBelow)) || i.scopeGroup && !E(r, i.scopeGroup, t.name) || !i.scope && i.target !== "any" && t.name !== a.name);
 }
-function or(e, t, n, r, i) {
-	return H(e, t, r, i, gr()) + (e.effect.targetBonuses ?? []).reduce((e, t) => e + (t.targets.some((e) => e.op === n.name || e.scopeGroup !== void 0 && E(i, e.scopeGroup, n.name)) ? t.value : 0), 0);
+function cr(e, t, n, r, i) {
+	return H(e, t, r, i, vr()) + (e.effect.targetBonuses ?? []).reduce((e, t) => e + (t.targets.some((e) => e.op === n.name || e.scopeGroup !== void 0 && E(i, e.scopeGroup, n.name)) ? t.value : 0), 0);
 }
-function sr(e, t, n, r, i, a) {
+function lr(e, t, n, r, i, a) {
 	let o = [];
 	function s(e) {
 		return a === "shared" && e.effect.maxGroup !== "dormRec-overall" && (e.effect.scope === "op" || e.effect.op !== void 0 || e.effect.moodBelow !== void 0 || e.effect.scopeGroup !== void 0) ? "specific" : a;
@@ -2301,7 +2323,7 @@ function sr(e, t, n, r, i, a) {
 				operator: e.owner.name,
 				skill: e.skill,
 				distribution: s(e),
-				value: or(e, t, n, r, i)
+				value: cr(e, t, n, r, i)
 			});
 			return;
 		}
@@ -2310,7 +2332,7 @@ function sr(e, t, n, r, i, a) {
 	}), c.forEach((e) => {
 		let a, c = -Infinity;
 		e.forEach((e) => {
-			let o = or(e, t, n, r, i);
+			let o = cr(e, t, n, r, i);
 			o > c && (c = o, a = e);
 		}), a && o.push({
 			operator: a.owner.name,
@@ -2320,10 +2342,10 @@ function sr(e, t, n, r, i, a) {
 		});
 	}), o;
 }
-function cr(e, t, n, r, i) {
+function ur(e, t, n, r, i) {
 	let a = 0, o = /* @__PURE__ */ new Map();
 	return e.forEach((e) => {
-		let s = or(e, t, n, r, i);
+		let s = cr(e, t, n, r, i);
 		if (e.effect.stack !== "max") {
 			a += s;
 			return;
@@ -2334,50 +2356,50 @@ function cr(e, t, n, r, i) {
 		a += e;
 	}), a;
 }
-function lr(e, t, n, r, i, a) {
+function dr(e, t, n, r, i, a) {
 	let o = e.active.filter((e) => e.target?.id === t.id && e.effect.stat === "moodRecover"), s = o.filter((e) => e.owner.name === n.name);
-	if (s.some((e) => e.effect.blockOtherRecovery === !0)) return sr(s.filter((e) => e.effect.scope === "self"), t, n, e, a, "self");
-	let c = (e) => ar(e, n, t, a), l = o.filter((e) => e.effect.subjects === void 0 && (e.effect.scope === "room" || e.owner.facility.type !== "dormitory") && c(e)), u = s.filter((e) => e.effect.scope === "self" && c(e)), d = r.filter((e) => e.moodStart < (i.get(e.name) ?? 24) - M), f = o.filter((e) => e.effect.subjects === "single" && d.filter((n) => ar(e, n, t, a)).slice().sort((e, t) => e.moodStart - t.moodStart || e.index - t.index)[0]?.name === n.name && c(e)), p = d.length, m = p > 0 ? o.filter((e) => e.effect.subjects === "spread").filter(c).map((n) => ({
+	if (s.some((e) => e.effect.blockOtherRecovery === !0)) return lr(s.filter((e) => e.effect.scope === "self"), t, n, e, a, "self");
+	let c = (e) => sr(e, n, t, a), l = o.filter((e) => e.effect.subjects === void 0 && (e.effect.scope === "room" || e.owner.facility.type !== "dormitory") && c(e)), u = s.filter((e) => e.effect.scope === "self" && c(e)), d = r.filter((e) => e.moodStart < (i.get(e.name) ?? 24) - M), f = o.filter((e) => e.effect.subjects === "single" && d.filter((n) => sr(e, n, t, a)).slice().sort((e, t) => e.moodStart - t.moodStart || e.index - t.index)[0]?.name === n.name && c(e)), p = d.length, m = p > 0 ? o.filter((e) => e.effect.subjects === "spread").filter(c).map((n) => ({
 		...n,
 		effect: {
 			...n.effect,
-			value: H(n, t, e, a, gr()) / p,
+			value: H(n, t, e, a, vr()) / p,
 			baseValue: void 0,
 			per: void 0,
 			curve: void 0
 		}
 	})) : [];
 	return [
-		...sr(l, t, n, e, a, "shared"),
-		...sr(u, t, n, e, a, "self"),
-		...sr(f, t, n, e, a, "single"),
-		...sr(m, t, n, e, a, "spread")
+		...lr(l, t, n, e, a, "shared"),
+		...lr(u, t, n, e, a, "self"),
+		...lr(f, t, n, e, a, "single"),
+		...lr(m, t, n, e, a, "spread")
 	];
 }
-function ur(e, t, n, r, i, a) {
+function fr(e, t, n, r, i, a) {
 	let o = e.active.filter((e) => e.target?.id === t.id && e.effect.stat === "moodRecover"), s = o.filter((e) => e.owner.name === n.name);
-	if (s.some((e) => e.effect.blockOtherRecovery === !0)) return cr(s.filter((e) => e.effect.scope === "self"), t, n, e, a);
-	let c = (e) => ar(e, n, t, a), l = o.filter((e) => e.effect.subjects === void 0 && (e.effect.scope === "room" || e.owner.facility.type !== "dormitory") && c(e)), u = s.filter((e) => e.effect.scope === "self" && c(e)), d = r.filter((e) => e.moodStart < (i.get(e.name) ?? 24) - M), f = o.filter((e) => e.effect.subjects === "single" && d.filter((n) => ar(e, n, t, a)).slice().sort((e, t) => e.moodStart - t.moodStart || e.index - t.index)[0]?.name === n.name && c(e)), p = d.length, m = p > 0 ? o.filter((e) => e.effect.subjects === "spread").filter(c).map((n) => ({
+	if (s.some((e) => e.effect.blockOtherRecovery === !0)) return ur(s.filter((e) => e.effect.scope === "self"), t, n, e, a);
+	let c = (e) => sr(e, n, t, a), l = o.filter((e) => e.effect.subjects === void 0 && (e.effect.scope === "room" || e.owner.facility.type !== "dormitory") && c(e)), u = s.filter((e) => e.effect.scope === "self" && c(e)), d = r.filter((e) => e.moodStart < (i.get(e.name) ?? 24) - M), f = o.filter((e) => e.effect.subjects === "single" && d.filter((n) => sr(e, n, t, a)).slice().sort((e, t) => e.moodStart - t.moodStart || e.index - t.index)[0]?.name === n.name && c(e)), p = d.length, m = p > 0 ? o.filter((e) => e.effect.subjects === "spread").filter(c).map((n) => ({
 		...n,
 		effect: {
 			...n.effect,
-			value: H(n, t, e, a, gr()) / p,
+			value: H(n, t, e, a, vr()) / p,
 			baseValue: void 0,
 			per: void 0,
 			curve: void 0
 		}
 	})) : [];
-	return 1.5 + .5 * t.level + cr(l, t, n, e, a) + cr(u, t, n, e, a) + cr(f, t, n, e, a) + cr(m, t, n, e, a);
+	return 1.5 + .5 * t.level + ur(l, t, n, e, a) + ur(u, t, n, e, a) + ur(f, t, n, e, a) + ur(m, t, n, e, a);
 }
-function dr(e, t, n, r = /* @__PURE__ */ new Map(), i = t.placements, a = /* @__PURE__ */ new Set()) {
+function pr(e, t, n, r = /* @__PURE__ */ new Map(), i = t.placements, a = /* @__PURE__ */ new Set()) {
 	let o = i.filter((e) => e.facility.type === "dormitory"), s = /* @__PURE__ */ new Map();
-	t.placements.filter((e) => e.facility.type === "dormitory").forEach((n) => s.set(n.name, ir(e, t.index, n.name)));
-	let c = Un(t, n);
+	t.placements.filter((e) => e.facility.type === "dormitory").forEach((n) => s.set(n.name, or(e, t.index, n.name)));
+	let c = Gn(t, n);
 	return t.facilities.filter((e) => e.type === "dormitory").map((e) => {
 		let i = t.placements.filter((t) => t.facility.id === e.id), l = o.filter((t) => t.facility.id === e.id).flatMap((o) => {
 			let c = i.find((e) => e.name === o.name);
 			if (!c) return [];
-			let l = lr(t, e, c, i, s, n), u = t.active.some((t) => t.target?.id === e.id && t.owner.name === c.name && t.effect.stat === "moodRecover" && t.effect.blockOtherRecovery === !0), d = ur(t, e, c, i, s, n), f = r.get(`${e.id}|${c.name}`);
+			let l = dr(t, e, c, i, s, n), u = t.active.some((t) => t.target?.id === e.id && t.owner.name === c.name && t.effect.stat === "moodRecover" && t.effect.blockOtherRecovery === !0), d = fr(t, e, c, i, s, n), f = r.get(`${e.id}|${c.name}`);
 			return [{
 				operator: c.name,
 				slotIndex: c.index,
@@ -2402,8 +2424,8 @@ function dr(e, t, n, r = /* @__PURE__ */ new Map(), i = t.placements, a = /* @__
 		};
 	});
 }
-function fr(e, t, n, r, i, a) {
-	let o = Tt(t.assignment, t.name), s = Xt(e.settings.progressionProfile, t.name, a, n, o, e.settings.treatSkillsAsUnlocked ?? !1, e.settings.dormitoryDefaultIncludesMoodRecovery ?? !1), c = {
+function mr(e, t, n, r, i, a) {
+	let o = Tt(t.assignment, t.name), s = Qt(e.settings.progressionProfile, t.name, a, n, o, e.settings.treatSkillsAsUnlocked ?? !1, e.settings.dormitoryDefaultIncludesMoodRecovery ?? !1), c = {
 		...o,
 		elite: s.elite,
 		level: s.level
@@ -2416,7 +2438,7 @@ function fr(e, t, n, r, i, a) {
 		state: c,
 		profile: l,
 		skillFile: l?.skillFile,
-		selected: Qt(t.name, l?.skillFile, "dormitory", c),
+		selected: en(t.name, l?.skillFile, "dormitory", c),
 		explicitMood: !1,
 		moodStart: i,
 		moodEnd: i,
@@ -2427,10 +2449,10 @@ function fr(e, t, n, r, i, a) {
 		fiammettaForced: !1
 	};
 }
-function pr(e, t) {
+function hr(e, t) {
 	e.forEach((n, r) => {
 		if (n.dormitoryRecoveries = [], e.length <= 1) {
-			n.dormitoryRecoveries = dr(e, n, t, /* @__PURE__ */ new Map(), n.placements);
+			n.dormitoryRecoveries = pr(e, n, t, /* @__PURE__ */ new Map(), n.placements);
 			return;
 		}
 		let i = e[(r - 1 + e.length) % e.length];
@@ -2438,8 +2460,8 @@ function pr(e, t) {
 		n.autoRestWarnings = [], n.dormitoryRecoveries = [];
 		let a = [];
 		i.placements.forEach((i, o) => {
-			if (!en(i, t) || er(n, r, i.name)) return;
-			let s = ir(e, r, i.name);
+			if (!nn(i, t) || nr(n, r, i.name)) return;
+			let s = or(e, r, i.name);
 			if (i.moodEnd >= s - 1e-6) return;
 			let c = n.placements.find((e) => e.name === i.name);
 			n.placements.some((e) => e.name === i.name && e.facility.type !== "dormitory" && L(e)) || a.some((e) => e.source.name === i.name) || a.push({
@@ -2484,18 +2506,18 @@ function pr(e, t) {
 				}), e.restPlacement.moodStart = e.startMood, e.restPlacement.moodEnd = e.startMood;
 				return;
 			}
-			e.current && u.add(e.current), p.add(e.source.name), f.push(fr(n, e.current ?? e.source, e.dormitory, e.slotIndex, e.startMood, t));
+			e.current && u.add(e.current), p.add(e.source.name), f.push(mr(n, e.current ?? e.source, e.dormitory, e.slotIndex, e.startMood, t));
 		});
 		try {
-			n.placements = [...c.filter((e) => !u.has(e)), ...f], n.active = Rn(n, t);
+			n.placements = [...c.filter((e) => !u.has(e)), ...f], n.active = Bn(n, t);
 			let i = /* @__PURE__ */ new Map();
-			n.placements.filter((e) => e.facility.type === "dormitory").forEach((t) => i.set(t.name, ir(e, r, t.name)));
+			n.placements.filter((e) => e.facility.type === "dormitory").forEach((t) => i.set(t.name, or(e, r, t.name)));
 			let o = /* @__PURE__ */ new Map();
 			a.forEach((e) => {
 				if (!e.dormitory || e.slotIndex === void 0) return;
 				let r = e.restPlacement ?? f.find((t) => t.name === e.source.name);
 				if (!r) return;
-				let a = n.placements.filter((t) => t.facility.id === e.dormitory?.id), s = ur(n, e.dormitory, r, a, i, t), c = Math.min(e.expectedMood, P(e.startMood + s * n.durationHours));
+				let a = n.placements.filter((t) => t.facility.id === e.dormitory?.id), s = fr(n, e.dormitory, r, a, i, t), c = Math.min(e.expectedMood, P(e.startMood + s * n.durationHours));
 				o.set(`${e.dormitory.id}|${e.source.name}`, {
 					startMood: e.startMood,
 					expectedMood: e.expectedMood,
@@ -2509,7 +2531,7 @@ function pr(e, t) {
 					facilityId: e.dormitory.id,
 					facilityIndex: e.dormitory.index
 				});
-			}), n.dormitoryRecoveries = dr(e, n, t, o, [...c, ...f], p);
+			}), n.dormitoryRecoveries = pr(e, n, t, o, [...c, ...f], p);
 		} finally {
 			d.forEach((e, t) => {
 				t.moodStart = e.start, t.moodEnd = e.end;
@@ -2517,8 +2539,8 @@ function pr(e, t) {
 		}
 	});
 }
-function mr(e, t) {
-	an(e);
+function gr(e, t) {
+	sn(e);
 	let n = (t, n) => {
 		if (e.length <= 1) return {};
 		let r = e[(t - 1 + e.length) % e.length];
@@ -2536,16 +2558,16 @@ function mr(e, t) {
 	}, i = (e, t) => n(e, (e) => e.name === t.name);
 	e.forEach((e) => {
 		e.placements.forEach((t) => {
-			t.fiammettaForced = tr(e, t);
+			t.fiammettaForced = rr(e, t);
 		});
 	});
 	let a = new Set(e.flatMap((e) => e.placements.filter((e) => e.fiammettaForced).map((e) => e.name))), o = new Set(e.length > 1 ? e[0]?.placements.map((e) => e.name).filter((n) => !a.has(n) && e.every((e) => {
 		let r = e.placements.find((e) => e.name === n);
-		return !!r && en(r, t) && !r.explicitMood;
+		return !!r && nn(r, t) && !r.explicitMood;
 	})).filter((t) => e.some((e) => {
 		let n = e.placements.find((e) => e.name === t);
 		return !!n && I(n);
-	})) : []), s = /* @__PURE__ */ new Map(), c = (e, n) => !!e && en(e, t) && en(n, t), l = (e, t) => !!e && L(e) && e.moodEnd > 1e-6 && I(e) && I(t) && (!t.explicitMood || P(t.state.mood ?? 24) > 1e-6);
+	})) : []), s = /* @__PURE__ */ new Map(), c = (e, n) => !!e && nn(e, t) && nn(n, t), l = (e, t) => !!e && L(e) && e.moodEnd > 1e-6 && I(e) && I(t) && (!t.explicitMood || P(t.state.mood ?? 24) > 1e-6);
 	e.forEach((e, t) => {
 		e.placements.forEach((e) => {
 			let n = i(t, e).placement, a = c(n, e), o = r(t, e), u = o.placement, d = l(u, e), f = s.get(e.name);
@@ -2563,12 +2585,12 @@ function mr(e, t) {
 				capBoosts: {},
 				bonusByFacility: {}
 			};
-			e.active = Rn(e, t, !0);
-			let d = qn(e, e.active, t, o);
-			e.basePoints = d.points, e.basePointDetails = d.details, e.statValues = Jn(e, e.active, t), e.active = Rn(e, t, !1);
-			let f = qn(e, e.active, t, o);
+			e.active = Bn(e, t, !0);
+			let d = Yn(e, e.active, t, o);
+			e.basePoints = d.points, e.basePointDetails = d.details, e.statValues = Xn(e, e.active, t), e.active = Bn(e, t, !1);
+			let f = Yn(e, e.active, t, o);
 			e.basePoints = f.points, e.basePointDetails = f.details, e.placements.forEach((n) => {
-				let r = Yn(e, n, t, o);
+				let r = Zn(e, n, t, o);
 				n.costRate = r.rate, n.moodRateDetails = r.details;
 				let i = I(n) ? P(n.moodStart - n.costRate * e.durationHours) : n.moodStart;
 				u = Math.max(u, Math.abs(i - n.moodEnd)), n.moodEnd = i;
@@ -2582,7 +2604,7 @@ function mr(e, t) {
 		e.moodWarnings = e.placements.flatMap((e) => {
 			if (!e.explicitMood) return [];
 			let r = i(n, e).placement, a = P(e.state.mood ?? 24);
-			return !r || !en(r, t) || !en(e, t) || r.moodEnd >= a ? [] : [{
+			return !r || !nn(r, t) || !nn(e, t) || r.moodEnd >= a ? [] : [{
 				operator: e.name,
 				facility: e.facility.type,
 				facilityId: e.facility.id,
@@ -2593,9 +2615,9 @@ function mr(e, t) {
 			}];
 		});
 	});
-	let u = rr(e, t);
-	return pr(e, t), e.some((e, t) => Qn(e, t) !== void 0) && e.forEach((e) => {
-		if (tn(e)) return;
+	let u = ar(e, t);
+	return hr(e, t), e.some((e, t) => er(e, t) !== void 0) && e.forEach((e) => {
+		if (rn(e)) return;
 		let t = e.fiammetta?.end ?? 24;
 		e.autoRestWarnings.push({
 			operator: mt,
@@ -2606,28 +2628,28 @@ function mr(e, t) {
 		});
 	}), u;
 }
-function hr(e, t, n = A) {
+function _r(e, t, n = A) {
 	return !e.recipe || !t.product ? !e.recipe : j(t.product, t.sourceMaterial, n)?.recipe === e.recipe;
 }
-function gr() {
+function vr() {
 	return {
 		capBoosts: {},
 		bonusByFacility: {}
 	};
 }
-function _r(e, t, n, r, i) {
-	return B(e) ? Tn(e, t, n, r, i, n.durationHours) : H(e, t, n, r, i);
+function yr(e, t, n, r, i) {
+	return B(e) ? Dn(e, t, n, r, i, n.durationHours) : H(e, t, n, r, i);
 }
-function vr(e, t, n, r) {
-	let i = gr(), a = F(e.document, e.index, t), o = t.type === "trading" ? e.ruleset.tradeOrderLimitByLevel[t.level] ?? 0 : 0, s = t.type === "manufacture" ? e.ruleset.manufactureStorageByLevel[t.level] ?? 0 : 0, c = {
+function br(e, t, n, r) {
+	let i = vr(), a = F(e.document, e.index, t), o = t.type === "trading" ? e.ruleset.tradeOrderLimitByLevel[t.level] ?? 0 : 0, s = t.type === "manufacture" ? e.ruleset.manufactureStorageByLevel[t.level] ?? 0 : 0, c = {
 		orderLimit: 0,
 		storageCap: 0
 	}, l = {
 		orderLimit: {},
 		storageCap: {}
-	}, u = br(e, t);
-	r.filter((e) => e.target?.id === t.id && yt.has(e.effect.stat)).filter((e) => !u.has(e.skill)).filter((e) => e.effect.per?.source !== "stat" && e.effect.per?.source !== "facCap" && e.effect.per?.source !== "capTier").filter((t) => hr(t.effect, a, e.ruleset)).forEach((r) => {
-		let a = _r(r, t, e, n, i);
+	}, u = Sr(e, t);
+	r.filter((e) => e.target?.id === t.id && yt.has(e.effect.stat)).filter((e) => !u.has(e.skill)).filter((e) => e.effect.per?.source !== "stat" && e.effect.per?.source !== "facCap" && e.effect.per?.source !== "capTier").filter((t) => _r(t.effect, a, e.ruleset)).forEach((r) => {
+		let a = yr(r, t, e, n, i);
 		c[r.effect.stat] = (c[r.effect.stat] ?? 0) + a;
 		let o = l[r.effect.stat] ?? (l[r.effect.stat] = {});
 		o[r.owner.name] = (o[r.owner.name] ?? 0) + a;
@@ -2636,8 +2658,8 @@ function vr(e, t, n, r) {
 		capBoosts: l,
 		bonusByFacility: {}
 	};
-	r.filter((e) => e.target?.id === t.id && yt.has(e.effect.stat)).filter((e) => !u.has(e.skill)).filter((e) => ["facCap", "capTier"].includes(e.effect.per?.source ?? "")).filter((t) => hr(t.effect, a, e.ruleset)).forEach((r) => {
-		let i = _r(r, t, e, n, d);
+	r.filter((e) => e.target?.id === t.id && yt.has(e.effect.stat)).filter((e) => !u.has(e.skill)).filter((e) => ["facCap", "capTier"].includes(e.effect.per?.source ?? "")).filter((t) => _r(t.effect, a, e.ruleset)).forEach((r) => {
+		let i = yr(r, t, e, n, d);
 		c[r.effect.stat] = (c[r.effect.stat] ?? 0) + i;
 		let a = l[r.effect.stat] ?? (l[r.effect.stat] = {});
 		a[r.owner.name] = (a[r.owner.name] ?? 0) + i;
@@ -2667,41 +2689,41 @@ function vr(e, t, n, r) {
 		orderLimitNet: c.orderLimit ?? 0
 	};
 }
-function yr(e, t) {
+function xr(e, t) {
 	let n = e.active.filter((e) => e.target?.id === t.id && e.effect.stat === "zeroOpBonus"), r = new Set(n.map((e) => e.owner.name));
 	return r.size === 0 ? St : {
 		operators: new Set(e.active.filter((e) => e.target?.id === t.id && !r.has(e.owner.name)).map((e) => e.owner.name)),
 		exceptSources: new Set(n.flatMap((e) => e.effect.except ?? []))
 	};
 }
-function br(e, t) {
+function Sr(e, t) {
 	return new Set(e.active.filter((e) => e.target?.id === t.id).flatMap((e) => e.effect.suppresses ?? []));
 }
-function xr(e) {
+function Cr(e) {
 	return e.effect.stack === "max" && _t.has(e.effect.stat);
 }
-function Sr(e, t) {
+function wr(e, t) {
 	let n = e.effect.per?.source;
-	return Yt(e) || typeof n == "string" && t.has(n);
+	return Zt(e) || typeof n == "string" && t.has(n);
 }
-function Cr(e, t) {
-	return !t.operators.has(e.owner.name) || Sr(e, t.exceptSources);
+function Tr(e, t) {
+	return !t.operators.has(e.owner.name) || wr(e, t.exceptSources);
 }
 function U(e, t, n, r, i, a, o, s = "all", c = "regular", l) {
-	let u = br(e, t), d = (r) => {
-		let a = l === void 0 ? H(r, t, e, n, i) : Nn(r, t, e, n, i, l), o = l === void 0 ? An(r, t, e, n, i) : void 0;
+	let u = Sr(e, t), d = (r) => {
+		let a = l === void 0 ? H(r, t, e, n, i) : Fn(r, t, e, n, i, l), o = l === void 0 ? Mn(r, t, e, n, i) : void 0;
 		return {
 			item: r,
 			value: a,
 			...o ? { calculation: o } : {}
 		};
 	}, f = (e) => {
-		let t = Yt(e);
+		let t = Zt(e);
 		return s === "all" || (s === "base" ? t : !t);
 	}, p = (e) => c === "stat" ? e.effect.per?.source === "stat" : e.effect.per?.source !== "stat" && e.effect.per?.source !== "orderCount", m = [];
-	r.filter((e) => e.target?.id === t.id && o.has(e.effect.stat)).filter(f).filter((n) => hr(n.effect, F(e.document, e.index, t), e.ruleset)).filter((e) => e.effect.stat !== "tradeNetEff").filter(p).filter((e) => !["moodCost", "moodRecover"].includes(e.effect.stat)).filter((e) => e.effect.stack !== "max").filter((e) => !u.has(e.skill)).filter((e) => Cr(e, a)).forEach((e) => m.push(d(e)));
+	r.filter((e) => e.target?.id === t.id && o.has(e.effect.stat)).filter(f).filter((n) => _r(n.effect, F(e.document, e.index, t), e.ruleset)).filter((e) => e.effect.stat !== "tradeNetEff").filter(p).filter((e) => !["moodCost", "moodRecover"].includes(e.effect.stat)).filter((e) => e.effect.stack !== "max").filter((e) => !u.has(e.skill)).filter((e) => Tr(e, a)).forEach((e) => m.push(d(e)));
 	let h = /* @__PURE__ */ new Map();
-	r.filter((e) => e.target?.id === t.id && o.has(e.effect.stat)).filter(f).filter((n) => hr(n.effect, F(e.document, e.index, t), e.ruleset)).filter(p).filter((e) => e.effect.stack === "max").filter((e) => e.effect.stat !== "tradeNetEff").filter((e) => !u.has(e.skill)).filter((e) => Cr(e, a)).forEach((e) => {
+	r.filter((e) => e.target?.id === t.id && o.has(e.effect.stat)).filter(f).filter((n) => _r(n.effect, F(e.document, e.index, t), e.ruleset)).filter(p).filter((e) => e.effect.stack === "max").filter((e) => e.effect.stat !== "tradeNetEff").filter((e) => !u.has(e.skill)).filter((e) => Tr(e, a)).forEach((e) => {
 		let t = e.effect.maxGroup ?? `${e.effect.target}|${e.effect.stat}|${e.effect.recipe ?? ""}`, n = h.get(t) ?? /* @__PURE__ */ new Map(), r = n.get(e.owner.name) ?? [];
 		r.push(d(e)), n.set(e.owner.name, r), h.set(t, n);
 	});
@@ -2717,14 +2739,14 @@ function U(e, t, n, r, i, a, o, s = "all", c = "regular", l) {
 		details: _
 	};
 }
-function wr(e, t, n, r, i, a) {
+function Er(e, t, n, r, i, a) {
 	let o = {};
 	return e.facilities.forEach((s) => {
 		let c = r.get(s.id), l = {
 			capBoosts: n.get(s.id)?.capBoosts ?? {},
 			bonusByFacility: o,
 			...c ? { capacitySegments: c.segments } : {}
-		}, u = yr(e, s), d = /* @__PURE__ */ new Set([
+		}, u = xr(e, s), d = /* @__PURE__ */ new Set([
 			"tradeSpd",
 			"manuProd",
 			"recycleSpd",
@@ -2740,25 +2762,25 @@ function wr(e, t, n, r, i, a) {
 		}
 		if (f.details.forEach(({ item: e, value: t }) => m(e, t)), i === "targetFacility" && s.type === "trading") {
 			let r = n.get(s.id);
-			r && Or(e, s, t, r, e.active, l, u, f.total, 0).details.forEach(({ item: e, value: t }) => m(e, t));
+			r && Ar(e, s, t, r, e.active, l, u, f.total, 0).details.forEach(({ item: e, value: t }) => m(e, t));
 		}
 		o[s.id] = p;
 	}), o;
 }
-function Tr(e, t) {
+function Dr(e, t) {
 	let n = e.durationHours, r = [0, n];
 	return e.active.filter((e) => N.has(e.effect.stat)).forEach((e) => {
 		if (e.effect.curve) for (let e = 1; e < n - M; e += 1) r.push(e);
-		e.effect.condition?.type === "workHours" && r.push(Number(e.effect.condition.value ?? 0) - e.owner.workHoursBefore), B(e) && r.push(...En(e, n));
+		e.effect.condition?.type === "workHours" && r.push(Number(e.effect.condition.value ?? 0) - e.owner.workHoursBefore), B(e) && r.push(...On(e, n));
 	}), t.forEach(({ segments: e }) => {
 		e.forEach(({ startHours: e, endHours: t }) => {
 			r.push(e, t);
 		});
 	}), Array.from(new Set(r.map((e) => Math.max(0, Math.min(n, e))).sort((e, t) => e - t)));
 }
-function Er(e, t, n, r) {
+function Or(e, t, n, r) {
 	if (!e.active.some((e) => e.effect.per?.source === "stat")) return;
-	let i = Tr(e, r), a = [];
+	let i = Dr(e, r), a = [];
 	for (let o = 1; o < i.length; o += 1) {
 		let s = i[o - 1] ?? 0, c = i[o] ?? s;
 		if (c <= s + 1e-6) continue;
@@ -2766,25 +2788,25 @@ function Er(e, t, n, r) {
 		a.push({
 			startHours: s,
 			endHours: c,
-			bonusByFacility: wr(e, t, n, r, "targetFacility", l),
-			sameFacilityBonusByFacility: wr(e, t, n, r, "sameFacility", l)
+			bonusByFacility: Er(e, t, n, r, "targetFacility", l),
+			sameFacilityBonusByFacility: Er(e, t, n, r, "sameFacility", l)
 		});
 	}
 	return a;
 }
-function Dr(e, t) {
+function kr(e, t) {
 	let n = /* @__PURE__ */ new Map();
 	return e.facilities.forEach((r) => {
-		n.set(r.id, vr(e, r, t, e.active));
+		n.set(r.id, br(e, r, t, e.active));
 	}), n;
 }
-function Or(e, t, n, r, i, a, o, s, c) {
+function Ar(e, t, n, r, i, a, o, s, c) {
 	if (t.type !== "trading") return {
 		value: 0,
 		orderLimitNet: r.rawOrderLimit,
 		details: []
 	};
-	let l = br(e, t), u = i.filter((e) => e.target?.id === t.id && !l.has(e.skill) && e.effect.stat === "orderLimit" && e.effect.per?.source === "stat"), d = i.filter((e) => e.target?.id === t.id && e.effect.stat === "tradeNetEff").filter((e) => !l.has(e.skill)).filter((e) => Cr(e, o)), f = i.filter((e) => e.target?.id === t.id && !l.has(e.skill) && e.effect.stat === "tradeSpd" && e.effect.per?.source === "orderCount").filter((e) => Cr(e, o)), p = i.filter((e) => e.target?.id === t.id && !l.has(e.skill) && e.effect.stat === "tradeGapEff").filter((e) => Cr(e, o)), m = e.ruleset.tradeOrderLimitByLevel[t.level] ?? 0;
+	let l = Sr(e, t), u = i.filter((e) => e.target?.id === t.id && !l.has(e.skill) && e.effect.stat === "orderLimit" && e.effect.per?.source === "stat"), d = i.filter((e) => e.target?.id === t.id && e.effect.stat === "tradeNetEff").filter((e) => !l.has(e.skill)).filter((e) => Tr(e, o)), f = i.filter((e) => e.target?.id === t.id && !l.has(e.skill) && e.effect.stat === "tradeSpd" && e.effect.per?.source === "orderCount").filter((e) => Tr(e, o)), p = i.filter((e) => e.target?.id === t.id && !l.has(e.skill) && e.effect.stat === "tradeGapEff").filter((e) => Tr(e, o)), m = e.ruleset.tradeOrderLimitByLevel[t.level] ?? 0;
 	if (u.length === 0 && d.length === 0 && f.length === 0 && p.length === 0) return {
 		value: 0,
 		orderLimitNet: r.rawOrderLimit,
@@ -2813,7 +2835,7 @@ function Or(e, t, n, r, i, a, o, s, c) {
 			value: n
 		});
 	}), p.length > 0) {
-		let a = f.length > 0 ? g : Math.max(1, m + r.rawOrderLimit), o = p.map((e) => a * Number(e.effect.value ?? 0)), s = o.reduce((e, t) => e + t, 0), l = c + v + s, u = e.settings.preferMaxJieEfficiency !== !1, d = (u ? void 0 : Fr(e, t, 100, n, i))?.orders ?? [], h = d.reduce((e, t) => e + t.probability * t.time, 0), y = d.length === 1 && d[0]?.ignoreEfficiency ? "fixedOrder" : d.length === 0 || h <= 1e-6 ? "missingOrders" : void 0, b = !u && !y && e.durationHours > 1e-6, x = l, S = 0, ee = Et(e.settings, t.id), C = p.reduce((e, t) => e + Number(t.effect.value ?? 0), 0), w = f.reduce((e, t) => e + Number(t.effect.per?.value ?? t.effect.value ?? 0), 0), T = C - w;
+		let a = f.length > 0 ? g : Math.max(1, m + r.rawOrderLimit), o = p.map((e) => a * Number(e.effect.value ?? 0)), s = o.reduce((e, t) => e + t, 0), l = c + v + s, u = e.settings.preferMaxJieEfficiency !== !1, d = (u ? void 0 : Lr(e, t, 100, n, i))?.orders ?? [], h = d.reduce((e, t) => e + t.probability * t.time, 0), y = d.length === 1 && d[0]?.ignoreEfficiency ? "fixedOrder" : d.length === 0 || h <= 1e-6 ? "missingOrders" : void 0, b = !u && !y && e.durationHours > 1e-6, x = l, S = 0, ee = Et(e.settings, t.id), C = p.reduce((e, t) => e + Number(t.effect.value ?? 0), 0), w = f.reduce((e, t) => e + Number(t.effect.per?.value ?? t.effect.value ?? 0), 0), T = C - w;
 		if (b) {
 			let t = 0, n = l, r = 0;
 			for (; t < e.durationHours - 1e-6 && n > 1e-6;) {
@@ -2857,11 +2879,11 @@ function Or(e, t, n, r, i, a, o, s, c) {
 		details: _
 	};
 }
-function kr(e, t, n, r) {
+function jr(e, t, n, r) {
 	return e.details.map(({ item: e, value: t, calculation: n }) => ({
 		item: e,
 		value: t,
-		calculation: n ?? Pn(e, r)
+		calculation: n ?? In(e, r)
 	})).filter(({ value: e, calculation: t }) => Math.abs(e) > 1e-6 || t !== void 0).map(({ item: e, value: r, calculation: i }) => ({
 		operator: e.owner.name,
 		skill: e.skill,
@@ -2874,7 +2896,7 @@ function kr(e, t, n, r) {
 		...i ? { calculation: i } : {}
 	}));
 }
-function Ar(e, t, n) {
+function Mr(e, t, n) {
 	if (e.type === "meeting") return L(t) ? 5 : 0;
 	if (e.type === "power" || e.type === "hire" || e.type === "trading" || e.type === "manufacture") {
 		let n = e.type === "trading" || e.type === "manufacture" ? 1 : 5;
@@ -2882,22 +2904,22 @@ function Ar(e, t, n) {
 	}
 	return e.type === "recycle" && L(t) ? (n.recycle?.basicSpeedBuff ?? 0) * 100 : 0;
 }
-function jr(e, t) {
+function Nr(e, t) {
 	let n = e.ruleset.recycle, r = e.settings.recycleBoostItemId;
 	if (!(t.type !== "recycle" || !n || !n.outputPool || t.level < n.speedUpUnlockLevel || !r)) return n.inputItems.find((e) => e.itemId === r);
 }
-function Mr(e) {
+function Pr(e) {
 	return Xe(e.profile?.rarity ?? 0) + Ze(e.state.elite ?? 0);
 }
-function Nr(e, t, n, r, i, a, o, s) {
+function Fr(e, t, n, r, i, a, o, s) {
 	let c = Le(e.document, e.index, t.type, t.index), l = {
 		capBoosts: r.capBoosts,
 		bonusByFacility: i,
 		sameFacilityBonusByFacility: a,
 		...o ? { bonusSegments: o } : {},
 		...s ? { capacitySegments: s.segments } : {}
-	}, u = yr(e, t), d = U(e, t, n, e.active, l, St, /* @__PURE__ */ new Set([...N, "facBase"]), "base"), f = U(e, t, n, e.active, l, u, N, "combination"), p = U(e, t, n, e.active, l, u, N, "combination", "stat"), m = R(e, t), h = m.reduce((n, r) => n + Ar(t, r, e.ruleset), 0), g = qe(t.type, t.level, e.ruleset);
-	if (t.type === "recycle" && jr(e, t) && (g += (e.ruleset.recycle?.boostSpeed ?? 0) * 100), t.type === "meeting") {
+	}, u = xr(e, t), d = U(e, t, n, e.active, l, St, /* @__PURE__ */ new Set([...N, "facBase"]), "base"), f = U(e, t, n, e.active, l, u, N, "combination"), p = U(e, t, n, e.active, l, u, N, "combination", "stat"), m = R(e, t), h = m.reduce((n, r) => n + Mr(t, r, e.ruleset), 0), g = qe(t.type, t.level, e.ruleset);
+	if (t.type === "recycle" && Nr(e, t) && (g += (e.ruleset.recycle?.boostSpeed ?? 0) * 100), t.type === "meeting") {
 		let t = e.facilities.filter((e) => e.type === "dormitory").reduce((e, t) => e + t.level * 1e3, 0);
 		g += Ye(t);
 	}
@@ -2905,11 +2927,11 @@ function Nr(e, t, n, r, i, a, o, s) {
 	let _ = t.type === "meeting" ? m.map((e) => ({
 		operator: e.name,
 		stat: "operatorTraining",
-		value: Mr(e),
+		value: Pr(e),
 		facility: t.type,
 		ownerFacility: e.facility.type,
 		category: "combination"
-	})).filter((e) => Math.abs(e.value) > M) : [], v = _.reduce((e, t) => e + t.value, 0), y = Or(e, t, n, r, e.active, l, u, f.total, g + h + f.total + p.total + v);
+	})).filter((e) => Math.abs(e.value) > M) : [], v = _.reduce((e, t) => e + t.value, 0), y = Ar(e, t, n, r, e.active, l, u, f.total, g + h + f.total + p.total + v);
 	if (t.type === "trading" && r.attributes.orderLimit) {
 		let e = r.rawOrderLimit, t = r.linked ? y.orderLimitNet : e;
 		r.attributes.orderLimit = {
@@ -2918,12 +2940,12 @@ function Nr(e, t, n, r, i, a, o, s) {
 			total: Math.max(1, r.attributes.orderLimit.base + t)
 		};
 	}
-	let b = f.total + p.total + y.value + v, x = kr(d, t.type, "base", e), S = [
-		...kr(f, t.type, "combination", e),
-		...kr(p, t.type, "combination", e),
-		...kr(y, t.type, "combination", e),
+	let b = f.total + p.total + y.value + v, x = jr(d, t.type, "base", e), S = [
+		...jr(f, t.type, "combination", e),
+		...jr(p, t.type, "combination", e),
+		...jr(y, t.type, "combination", e),
 		..._
-	], ee = b, C = [...x, ...S], w = t.type === "meeting" ? Hn(e, t) : void 0, T = {
+	], ee = b, C = [...x, ...S], w = t.type === "meeting" ? Wn(e, t) : void 0, T = {
 		facility: t,
 		inherited: c.inherited,
 		inheritedFromPlanIndex: c.sourcePlanIndex,
@@ -2939,18 +2961,18 @@ function Nr(e, t, n, r, i, a, o, s) {
 		details: C,
 		baseDetails: x,
 		combinationDetails: S
-	}, te = Ir(e, t, T.efficiency, n, e.active);
-	if (T.capacity = Hr(e, t, r, n, e.active)?.capacity, T.production = Ur(e, t, te, T.capacity), T.production && w?.preferences.length && (T.production.cluePreferences = w.preferences), t.type === "recycle" && te && T.production) {
+	}, te = Rr(e, t, T.efficiency, n, e.active);
+	if (T.capacity = Wr(e, t, r, n, e.active)?.capacity, T.production = Gr(e, t, te, T.capacity), T.production && w?.preferences.length && (T.production.cluePreferences = w.preferences), t.type === "recycle" && te && T.production) {
 		let t = e.ruleset.recycle?.timeRequirement ?? 0, n = t > 0 ? 3600 / t : 0, r = T.production.effectiveAmountPerHour ?? T.production.amountPerHour, i = te.amountPerHour > 1e-6 ? r / te.amountPerHour : 0;
-		T.recycleOutputs = Ft(e.ruleset.recycle, n * (T.efficiency / 100) * i);
+		T.recycleOutputs = Lt(e.ruleset.recycle, n * (T.efficiency / 100) * i);
 	}
 	return T;
 }
-function Pr(e, t) {
+function Ir(e, t) {
 	return e.filter((e) => e.target?.id === t.id && e.effect.stat === "tradeOrder").map((e) => e.effect);
 }
-function Fr(e, t, n, r, i) {
-	let a = Jt(r), o = k(F(e.document, e.index, t).product ?? "龙门币");
+function Lr(e, t, n, r, i) {
+	let a = Xt(r), o = k(F(e.document, e.index, t).product ?? "龙门币");
 	if (o === "合成玉") {
 		let e = n / 100, t = a.orundumTradeOrder.productAmount / a.orundumTradeOrder.hours, r = { 源石碎片: -a.orundumTradeOrder.materialAmount / a.orundumTradeOrder.hours };
 		return {
@@ -2973,7 +2995,7 @@ function Fr(e, t, n, r, i) {
 			materialPerHour: Object.fromEntries(Object.entries(r).map(([t, n]) => [t, n * e]))
 		};
 	}
-	let s = Pr(i, t), c = s.filter((e) => e.order?.type === "fixed").sort((e, t) => Number(e.order?.priority ?? 99) - Number(t.order?.priority ?? 99))[0], l = n / 100;
+	let s = Ir(i, t), c = s.filter((e) => e.order?.type === "fixed").sort((e, t) => Number(e.order?.priority ?? 99) - Number(t.order?.priority ?? 99))[0], l = n / 100;
 	if (c?.order) {
 		let e = Number(c.order.qty ?? 0) / Number(c.order.time ?? 1), t = e * (c.order.ignoreEff ? 1 : l), n = c.order.material ? k(c.order.material) : null, r = {}, i = {};
 		if (n && c.order.amount) {
@@ -3035,9 +3057,9 @@ function Fr(e, t, n, r, i) {
 		materialPerHour: Object.fromEntries(Object.entries(w).map(([e, t]) => [e, t * l]))
 	};
 }
-function Ir(e, t, n, r, i) {
+function Rr(e, t, n, r, i) {
 	let a = F(e.document, e.index, t);
-	if (t.type === "trading") return Fr(e, t, n, r, i);
+	if (t.type === "trading") return Lr(e, t, n, r, i);
 	if (t.type === "manufacture") {
 		let t = j(a.product, a.sourceMaterial, e.ruleset);
 		if (!t) return;
@@ -3056,7 +3078,7 @@ function Ir(e, t, n, r, i) {
 	if (t.type === "recycle") {
 		let r = e.ruleset.recycle, i = (r?.timeRequirement ?? 0) / 3600;
 		if (!r || i <= 0) return;
-		let a = Pt(r).reduce((e, t) => e + t.amount, 0) / i, o = n / 100 * a, s = jr(e, t), c = s ? { [s.name]: -3600 / s.addedTime } : void 0;
+		let a = It(r).reduce((e, t) => e + t.amount, 0) / i, o = n / 100 * a, s = Nr(e, t), c = s ? { [s.name]: -3600 / s.addedTime } : void 0;
 		return {
 			product: Nt,
 			baseAmountPerHour: a,
@@ -3097,16 +3119,16 @@ function Ir(e, t, n, r, i) {
 		};
 	}
 }
-function Lr(e, t) {
+function zr(e, t) {
 	return [.../* @__PURE__ */ new Set([...Object.keys(e), ...Object.keys(t)])].every((n) => {
 		let r = e[n] ?? {}, i = t[n] ?? {};
 		return [.../* @__PURE__ */ new Set([...Object.keys(r), ...Object.keys(i)])].every((e) => Math.abs((r[e] ?? 0) - (i[e] ?? 0)) <= M);
 	});
 }
-function Rr(e) {
+function Br(e) {
 	return Object.fromEntries(Object.entries(e).map(([e, t]) => [e, { ...t }]));
 }
-function zr(e) {
+function Vr(e) {
 	return e.map((e) => ({
 		startHours: e.startHours,
 		endHours: e.endHours,
@@ -3115,39 +3137,39 @@ function zr(e) {
 		total: e.total
 	}));
 }
-function Br(e, t, n, r, i, a) {
+function Hr(e, t, n, r, i, a) {
 	let o = F(e.document, e.index, t), s = {
 		capBoosts: n.capBoosts,
 		bonusByFacility: {}
-	}, c = br(e, t), l = {};
+	}, c = Sr(e, t), l = {};
 	return {
-		skill: r.filter((e) => e.target?.id === t.id && yt.has(e.effect.stat)).filter((e) => !c.has(e.skill)).filter((e) => e.effect.per?.source !== "stat").filter((t) => hr(t.effect, o, e.ruleset)).reduce((n, r) => {
-			let o = B(r) ? Tn(r, t, e, i, s, a) : H(r, t, e, i, s), c = l[r.effect.stat] ?? (l[r.effect.stat] = {});
+		skill: r.filter((e) => e.target?.id === t.id && yt.has(e.effect.stat)).filter((e) => !c.has(e.skill)).filter((e) => e.effect.per?.source !== "stat").filter((t) => _r(t.effect, o, e.ruleset)).reduce((n, r) => {
+			let o = B(r) ? Dn(r, t, e, i, s, a) : H(r, t, e, i, s), c = l[r.effect.stat] ?? (l[r.effect.stat] = {});
 			return c[r.owner.name] = (c[r.owner.name] ?? 0) + o, n + o;
 		}, 0),
 		capBoosts: l
 	};
 }
-function Vr(e, t, n, r, i, a, o, s = 0) {
-	let c = e.durationHours, l = r.filter((n) => n.target?.id === t.id && yt.has(n.effect.stat) && B(n) && n.effect.per?.source !== "stat" && !br(e, t).has(n.skill) && hr(n.effect, F(e.document, e.index, t), e.ruleset));
+function Ur(e, t, n, r, i, a, o, s = 0) {
+	let c = e.durationHours, l = r.filter((n) => n.target?.id === t.id && yt.has(n.effect.stat) && B(n) && n.effect.per?.source !== "stat" && !Sr(e, t).has(n.skill) && _r(n.effect, F(e.document, e.index, t), e.ruleset));
 	if (l.length === 0) return [{
 		startHours: 0,
 		endHours: c,
 		base: a,
 		skill: o,
 		total: Math.max(s, a + o),
-		capBoosts: Rr(n.capBoosts)
+		capBoosts: Br(n.capBoosts)
 	}];
 	let u = [0, c];
 	l.forEach((e) => {
-		u.push(...En(e, c));
+		u.push(...On(e, c));
 	});
 	let d = Array.from(new Set(u.map((e) => Math.max(0, Math.min(c, e))).sort((e, t) => e - t))), f = [];
 	for (let o = 1; o < d.length; o += 1) {
 		let c = d[o - 1] ?? 0, l = d[o] ?? c;
 		if (l <= c + 1e-6) continue;
-		let u = Br(e, t, n, r, i, (c + l) / 2), p = Math.max(s, a + u.skill), m = f[f.length - 1];
-		if (m && Math.abs(m.total - p) <= 1e-6 && Lr(m.capBoosts, u.capBoosts)) {
+		let u = Hr(e, t, n, r, i, (c + l) / 2), p = Math.max(s, a + u.skill), m = f[f.length - 1];
+		if (m && Math.abs(m.total - p) <= 1e-6 && zr(m.capBoosts, u.capBoosts)) {
 			m.endHours = l;
 			continue;
 		}
@@ -3166,15 +3188,15 @@ function Vr(e, t, n, r, i, a, o, s = 0) {
 		base: a,
 		skill: o,
 		total: Math.max(s, a + o),
-		capBoosts: Rr(n.capBoosts)
+		capBoosts: Br(n.capBoosts)
 	}];
 }
-function Hr(e, t, n, r, i) {
+function Wr(e, t, n, r, i) {
 	let a = n.attributes;
 	if (t.type === "trading") {
 		let o = a.orderLimit;
 		if (!o) return;
-		let s = Vr(e, t, n, i, r, o.base, o.skill, 1);
+		let s = Ur(e, t, n, i, r, o.base, o.skill, 1);
 		return {
 			capacity: {
 				label: "订单上限",
@@ -3182,7 +3204,7 @@ function Hr(e, t, n, r, i) {
 				base: o.base,
 				skill: o.skill,
 				total: o.total,
-				segments: zr(s)
+				segments: Vr(s)
 			},
 			segments: s
 		};
@@ -3190,7 +3212,7 @@ function Hr(e, t, n, r, i) {
 	if (t.type === "manufacture") {
 		let o = a.storageCap;
 		if (!o) return;
-		let s = F(e.document, e.index, t), c = j(s.product, s.sourceMaterial, e.ruleset), l = Vr(e, t, n, i, r, o.base, o.skill), u = i.some((n) => n.target?.id === t.id && yt.has(n.effect.stat) && B(n) && n.effect.per?.source !== "stat" && !br(e, t).has(n.skill) && hr(n.effect, s, e.ruleset)) ? Br(e, t, n, i, r, e.durationHours).skill : o.skill;
+		let s = F(e.document, e.index, t), c = j(s.product, s.sourceMaterial, e.ruleset), l = Ur(e, t, n, i, r, o.base, o.skill), u = i.some((n) => n.target?.id === t.id && yt.has(n.effect.stat) && B(n) && n.effect.per?.source !== "stat" && !Sr(e, t).has(n.skill) && _r(n.effect, s, e.ruleset)) ? Hr(e, t, n, i, r, e.durationHours).skill : o.skill;
 		return {
 			capacity: {
 				label: "仓库容量",
@@ -3198,7 +3220,7 @@ function Hr(e, t, n, r, i) {
 				base: o.base,
 				skill: u,
 				total: o.base + u,
-				segments: zr(l),
+				segments: Vr(l),
 				itemVolume: c?.volume
 			},
 			segments: l
@@ -3207,7 +3229,7 @@ function Hr(e, t, n, r, i) {
 	if (t.type === "recycle") {
 		let a = e.ruleset.recycle, o = a?.phases[t.level - 1];
 		if (!a || !o) return;
-		let s = n.attributes.storageCap?.skill ?? 0, c = a.baseCapacity + o.recycleCapacity, l = Vr(e, t, n, i, r, c, s);
+		let s = n.attributes.storageCap?.skill ?? 0, c = a.baseCapacity + o.recycleCapacity, l = Ur(e, t, n, i, r, c, s);
 		return {
 			capacity: {
 				label: "储藏容量",
@@ -3215,7 +3237,7 @@ function Hr(e, t, n, r, i) {
 				base: c,
 				skill: s,
 				total: c + s,
-				segments: zr(l)
+				segments: Vr(l)
 			},
 			segments: l
 		};
@@ -3236,7 +3258,7 @@ function Hr(e, t, n, r, i) {
 				base: e.ruleset.droneLimit,
 				skill: 0,
 				total: e.ruleset.droneLimit,
-				segments: zr(t)
+				segments: Vr(t)
 			},
 			segments: t
 		};
@@ -3257,7 +3279,7 @@ function Hr(e, t, n, r, i) {
 				base: e.ruleset.clueLimit,
 				skill: 0,
 				total: e.ruleset.clueLimit,
-				segments: zr(t)
+				segments: Vr(t)
 			},
 			segments: t
 		};
@@ -3278,13 +3300,13 @@ function Hr(e, t, n, r, i) {
 				base: e.ruleset.hireLimit,
 				skill: 0,
 				total: e.ruleset.hireLimit,
-				segments: zr(t)
+				segments: Vr(t)
 			},
 			segments: t
 		};
 	}
 }
-function Ur(e, t, n, r) {
+function Gr(e, t, n, r) {
 	if (!n) return;
 	if (!r || !n.itemRate || n.itemRate <= 1e-6) return n;
 	let i = n.itemRate, a = Et(e.settings, t.id), o = Infinity;
@@ -3321,7 +3343,7 @@ function Ur(e, t, n, r) {
 		overflowed: s
 	};
 }
-function Wr(e) {
+function Kr(e) {
 	return [
 		e.owner.facility.id,
 		e.owner.index,
@@ -3331,10 +3353,10 @@ function Wr(e) {
 		JSON.stringify(e.effect.per ?? e.effect.value ?? null)
 	].join("|");
 }
-function Gr(e, t, n, r, i, a) {
+function qr(e, t, n, r, i, a) {
 	let o = e.facilities.filter((e) => e.type === "power"), s = o[0];
-	if (!s || !on(e, "power").length) return;
-	let c = on(e, "power").filter((e) => L(e)).length * 5, l = /* @__PURE__ */ new Set(), u = /* @__PURE__ */ new Set(), d = 0, f = 0, p = [], m = [];
+	if (!s || !cn(e, "power").length) return;
+	let c = cn(e, "power").filter((e) => L(e)).length * 5, l = /* @__PURE__ */ new Set(), u = /* @__PURE__ */ new Set(), d = 0, f = 0, p = [], m = [];
 	o.forEach((o) => {
 		let s = {
 			capBoosts: n.get(o.id)?.capBoosts ?? {},
@@ -3347,14 +3369,14 @@ function Gr(e, t, n, r, i, a) {
 			"facBase"
 		]), "base");
 		c.details.forEach(({ item: t, value: n }) => {
-			let r = Wr(t);
-			l.has(r) || (l.add(r), d += n, p.push(...kr({ details: [{
+			let r = Kr(t);
+			l.has(r) || (l.add(r), d += n, p.push(...jr({ details: [{
 				item: t,
 				value: n
 			}] }, o.type, "combination", e)));
 		}), h.details.forEach(({ item: t, value: n }) => {
-			let r = Wr(t);
-			u.has(r) || (u.add(r), f += n, m.push(...kr({ details: [{
+			let r = Kr(t);
+			u.has(r) || (u.add(r), f += n, m.push(...jr({ details: [{
 				item: t,
 				value: n
 			}] }, o.type, "base", e)));
@@ -3380,7 +3402,7 @@ function Gr(e, t, n, r, i, a) {
 			skill: 0,
 			total: e.ruleset.droneLimit
 		}]
-	}, b = Ur(e, s, v, y);
+	}, b = Gr(e, s, v, y);
 	return {
 		facility: s,
 		baseEfficiency: h,
@@ -3397,10 +3419,10 @@ function Gr(e, t, n, r, i, a) {
 		combinationDetails: p
 	};
 }
-function Kr(e, t) {
-	let n = Dr(e, t), r = /* @__PURE__ */ new Map();
+function Jr(e, t) {
+	let n = kr(e, t), r = /* @__PURE__ */ new Map();
 	e.facilities.forEach((i) => {
-		let a = Hr(e, i, n.get(i.id) ?? {
+		let a = Wr(e, i, n.get(i.id) ?? {
 			attributes: {},
 			rawOrderLimit: 0,
 			capBoosts: {},
@@ -3409,7 +3431,7 @@ function Kr(e, t) {
 		}, t, e.active);
 		a && r.set(i.id, a);
 	});
-	let i = wr(e, t, n, r, "targetFacility"), a = wr(e, t, n, r, "sameFacility"), o = Er(e, t, n, r), s = [], c = Gr(e, t, n, i, a, o);
+	let i = Er(e, t, n, r, "targetFacility"), a = Er(e, t, n, r, "sameFacility"), o = Or(e, t, n, r), s = [], c = qr(e, t, n, i, a, o);
 	return e.facilities.forEach((l) => {
 		if (l.type === "control" || l.type === "processing" || l.type === "training" || l.type === "dormitory") return;
 		if (l.type === "power") {
@@ -3424,14 +3446,14 @@ function Kr(e, t) {
 			linked: !1,
 			orderLimitNet: 0
 		};
-		s.push(Nr(e, l, t, u, i, a, o, r.get(l.id)));
+		s.push(Fr(e, l, t, u, i, a, o, r.get(l.id)));
 	}), {
 		name: e.plan.name ?? `队列${e.index + 1}`,
 		durationHours: e.durationHours,
 		facilities: s,
 		dormitoryRecoveries: e.dormitoryRecoveries,
-		moodRecoveryContributions: Un(e, t),
-		moods: e.placements.filter((e) => en(e, t)).map((e) => ({
+		moodRecoveryContributions: Gn(e, t),
+		moods: e.placements.filter((e) => nn(e, t)).map((e) => ({
 			operator: e.name,
 			facility: e.facility.type,
 			facilityId: e.facility.id,
@@ -3453,7 +3475,7 @@ function Kr(e, t) {
 		droneAccelerations: []
 	};
 }
-function qr(e, t, n) {
+function Yr(e, t, n) {
 	let r = [], i = [];
 	return e.plans.forEach((a, o) => {
 		let s = a.drones;
@@ -3485,28 +3507,28 @@ function qr(e, t, n) {
 		warnings: r
 	};
 }
-function Jr(e, t) {
+function Xr(e, t) {
 	return e.map((e) => {
 		let n = e.facilities.find((e) => e.facility.id === t?.id && e.production)?.production;
 		return Math.max(0, (n?.effectiveAmountPerHour ?? n?.amountPerHour ?? 0) * e.durationHours);
 	});
 }
-function Yr(e) {
+function Zr(e) {
 	return e.type === "trading" || e.type === "manufacture";
 }
-function Xr(e, t) {
+function Qr(e, t) {
 	let n = t.baseMaterialPerHour ?? t.materialPerHour ?? {}, r = Object.keys(n).sort().map((e) => `${e}:${n[e]}`).join(",");
 	return `${e.type}:${t.product}:${t.baseAmountPerHour}:${r}`;
 }
-function Zr(e, t, n, r, i) {
+function $r(e, t, n, r, i) {
 	let a = [], o = /* @__PURE__ */ new Map();
 	return n.forEach((n) => {
 		let s = e[n.sourcePlanIndex];
 		if (!s) return;
-		let c = r.get(n.planIndex) ?? 0, l = c * 3 / 60, u = i.get(n.planIndex) ?? 0, d = t.filter(Yr).flatMap((e) => {
+		let c = r.get(n.planIndex) ?? 0, l = c * 3 / 60, u = i.get(n.planIndex) ?? 0, d = t.filter(Zr).flatMap((e) => {
 			let t = s.facilities.find((t) => t.facility.id === e.id)?.production;
 			if (!t) return [];
-			let r = Xr(e, t), i = o.get(r);
+			let r = Qr(e, t), i = o.get(r);
 			return i || (i = {
 				product: t.product,
 				baseAmountPerHour: t.baseAmountPerHour,
@@ -3534,8 +3556,8 @@ function Zr(e, t, n, r, i) {
 		a.push(...d);
 	}), a;
 }
-function Qr(e, t, n, r) {
-	let { targets: i, warnings: a } = qr(e, t, n);
+function ei(e, t, n, r) {
+	let { targets: i, warnings: a } = Yr(e, t, n);
 	if (i.length === 0) return a.length > 0 ? {
 		enabled: !1,
 		details: [],
@@ -3544,7 +3566,7 @@ function Qr(e, t, n, r) {
 		generatedDrones: 0,
 		usedDrones: 0
 	} : void 0;
-	let o = Jr(t, n.find((e) => e.type === "power")), s = [...i].sort((e, t) => e.planIndex - t.planIndex), c = /* @__PURE__ */ new Map(), l = /* @__PURE__ */ new Map();
+	let o = Xr(t, n.find((e) => e.type === "power")), s = [...i].sort((e, t) => e.planIndex - t.planIndex), c = /* @__PURE__ */ new Map(), l = /* @__PURE__ */ new Map();
 	s.forEach((n, i) => {
 		let u = s[(i - 1 + s.length) % s.length], d = 0, f = u.planIndex, p = s.length === 1, m = 0;
 		do {
@@ -3588,13 +3610,13 @@ function Qr(e, t, n, r) {
 	}), {
 		enabled: !0,
 		details: u,
-		candidates: Zr(t, n, i, c, l),
+		candidates: $r(t, n, i, c, l),
 		warnings: a,
 		generatedDrones: o.reduce((e, t) => e + t, 0),
 		usedDrones: u.reduce((e, t) => e + t.droneAmount, 0)
 	};
 }
-function $r(e, t, n) {
+function ti(e, t, n) {
 	n <= 1e-6 || t.forEach((t) => {
 		let r = e.find((e) => e.product === t.product);
 		if (!r) return;
@@ -3609,8 +3631,8 @@ function $r(e, t, n) {
 		r.materialPerHour = a(r.materialPerHour, t.extraMaterial), r.effectiveMaterialPerHour &&= a(r.effectiveMaterialPerHour, t.extraMaterial);
 	});
 }
-function ei(e, t, n = {}) {
-	let r = $t(e, t, n.progressionProfile, n.treatSkillsAsUnlocked, n.dormitoryDefaultIncludesMoodRecovery), i = mr(r, t), a = r.map((e) => Kr(e, t)), o = Qr(e, a, Ge(e.layout), t.ruleset ?? A), s = a.reduce((e, t) => e + t.durationHours, 0), c = /* @__PURE__ */ new Map();
+function ni(e, t, n = {}) {
+	let r = tn(e, t, n.progressionProfile, n.treatSkillsAsUnlocked, n.dormitoryDefaultIncludesMoodRecovery), i = gr(r, t), a = r.map((e) => Jr(e, t)), o = ei(e, a, Ge(e.layout), t.ruleset ?? A), s = a.reduce((e, t) => e + t.durationHours, 0), c = /* @__PURE__ */ new Map();
 	s > 1e-6 && a.forEach((e) => {
 		e.facilities.forEach((t) => {
 			t.recycleOutputs?.forEach((t) => {
@@ -3628,7 +3650,7 @@ function ei(e, t, n = {}) {
 		name: t,
 		amountPerDay: n * 24 / s
 	})).filter((e) => Math.abs(e.amountPerDay) > M), u = At(a, s);
-	o?.enabled && $r(u, o.details, s);
+	o?.enabled && ti(u, o.details, s);
 	let d = Mt(e, u, t.ruleset ?? A);
 	if (o) {
 		let t = d.filter((e) => e.product !== "无人机");
@@ -3660,7 +3682,7 @@ function ei(e, t, n = {}) {
 		...o ? { maaDroneAcceleration: o } : {}
 	};
 }
-function ti(e) {
+function ri(e) {
 	return Array.isArray(e.layout) && e.layout.length > 0 ? {
 		document: e,
 		layoutSource: "document"
@@ -3672,14 +3694,14 @@ function ti(e) {
 		layoutSource: "inferred"
 	};
 }
-function ni(e, t) {
-	let n = ti(e), r = n.document.settings ?? {}, i = {
+function ii(e, t) {
+	let n = ri(e), r = n.document.settings ?? {}, i = {
 		...t.catalog,
 		ruleset: t.ruleset ?? t.catalog.ruleset ?? A
 	}, a = Se(n.document);
 	if (a.errors.length > 0) throw new ve(a.errors);
 	return {
-		...ei(n.document, i, {
+		...ni(n.document, i, {
 			progressionProfile: r.progressionProfile,
 			treatSkillsAsUnlocked: r.treatSkillsAsUnlocked,
 			dormitoryDefaultIncludesMoodRecovery: r.dormitoryDefaultIncludesMoodRecovery
@@ -3689,26 +3711,26 @@ function ni(e, t) {
 }
 //#endregion
 //#region src/utils/efficiency/drone.ts
-var ri = [
+var ai = [
 	"龙门币",
 	"合成玉",
 	"赤金",
 	"中级作战记录",
 	"源石碎片"
-], ii = {
+], oi = {
 	1: "1 但书",
 	2: "2 但书",
 	3: "3 但书 龙舌兰"
 };
-function ai(e) {
+function si(e) {
 	let t = Math.min(...e.layout.filter((e) => e.type === "trading").map((e) => e.level));
 	return Number.isInteger(t) && t >= 1 && t <= 3 ? t : void 0;
 }
-function oi(e, t, n) {
+function ci(e, t, n) {
 	let r = k(t);
 	e[r] = (e[r] ?? 0) + n;
 }
-function si(e, t) {
+function li(e, t) {
 	if (t.operators[e]) return { name: e };
 	let n = e.match(/^(.+)([012])$/), r = n?.[1];
 	if (r && t.operators[r]) return {
@@ -3716,14 +3738,14 @@ function si(e, t) {
 		state: { elite: Number(n[2]) }
 	};
 }
-function ci(e, t) {
+function ui(e, t) {
 	let n = e.trim();
 	if (!n) return {};
 	let r = n.split(/\s+/), i = Number(r[0]);
 	if (!Number.isInteger(i) || i < 1 || i > 3) return { error: "龙门币策略格式应为“贸易站等级 干员名…”，等级必须是 1 到 3" };
 	let a = [], o = {};
 	for (let e of r.slice(1)) {
-		let n = si(e, t);
+		let n = li(e, t);
 		if (!n) return { error: `找不到干员“${e}”，或练度后缀不是 0、1、2` };
 		if (a.includes(n.name)) return { error: `干员“${n.name}”重复输入` };
 		a.push(n.name), n.state && (o[n.name] = n.state);
@@ -3734,10 +3756,10 @@ function ci(e, t) {
 		operatorStates: o
 	} };
 }
-function li(e) {
-	return ri.includes(e);
+function di(e) {
+	return ai.includes(e);
 }
-function ui(e) {
+function fi(e) {
 	let t = e.baseAmountPerHour;
 	if (t <= 0) return;
 	let n = e.baseMaterialPerHour ?? {};
@@ -3746,12 +3768,12 @@ function ui(e) {
 		materialPerHour: Object.fromEntries(Object.entries(n).map(([e, t]) => [k(e), t]))
 	};
 }
-function di(e, t) {
+function pi(e, t) {
 	return e === "trading" ? k(t.product ?? "龙门币") : t.product ? k(t.product) : void 0;
 }
-function fi(e, t, n, r) {
-	let i = r.ruleset ?? A, a = di(e, t);
-	if (e === "trading" && a === "龙门币") return mi((i.tradeOrdersByLevel[n] ?? i.tradeOrdersByLevel[1] ?? []).map((e) => ({
+function mi(e, t, n, r) {
+	let i = r.ruleset ?? A, a = pi(e, t);
+	if (e === "trading" && a === "龙门币") return gi((i.tradeOrdersByLevel[n] ?? i.tradeOrdersByLevel[1] ?? []).map((e) => ({
 		probability: e.probability,
 		quantity: e.gold,
 		time: e.hours,
@@ -3769,11 +3791,11 @@ function fi(e, t, n, r) {
 		materialPerHour: Object.fromEntries(Object.entries(o.materials ?? {}).map(([e, t]) => [k(e), -t / o.hours]))
 	};
 }
-function pi(e, t, n) {
+function hi(e, t, n) {
 	return Ge(e.layout).filter((e) => e.type === "trading" || e.type === "manufacture").flatMap((r) => e.plans.flatMap((i, a) => {
-		let o = Le(e, a, r.type, r.index).assignment, s = di(r.type, o);
-		if (!s || !li(s)) return [];
-		let c = t.plans[a]?.facilities.find((e) => e.facility.id === r.id), l = c?.production ? ui(c.production) : fi(r.type, o, r.level, n);
+		let o = Le(e, a, r.type, r.index).assignment, s = pi(r.type, o);
+		if (!s || !di(s)) return [];
+		let c = t.plans[a]?.facilities.find((e) => e.facility.id === r.id), l = c?.production ? fi(c.production) : mi(r.type, o, r.level, n);
 		if (!l) return [];
 		let u = t.plans[a]?.name ?? i.name;
 		return [{
@@ -3784,7 +3806,7 @@ function pi(e, t, n) {
 		}];
 	}));
 }
-function mi(e) {
+function gi(e) {
 	let t = e.reduce((e, t) => e + t.probability * t.time, 0);
 	if (t <= 0) return;
 	let n = e.reduce((e, t) => e + t.probability * t.quantity, 0), r = e.reduce((e, t) => e + (k(t.material ?? "") === "赤金" ? t.probability * (t.amount ?? 0) : 0), 0);
@@ -3793,16 +3815,16 @@ function mi(e) {
 		materialPerHour: { 赤金: -r / t }
 	};
 }
-function hi(e, t) {
+function _i(e, t) {
 	let n = t.ruleset ?? A;
-	if (e.operators.length === 0) return mi((n.tradeOrdersByLevel[e.level] ?? n.tradeOrdersByLevel[1] ?? []).map((e) => ({
+	if (e.operators.length === 0) return gi((n.tradeOrdersByLevel[e.level] ?? n.tradeOrdersByLevel[1] ?? []).map((e) => ({
 		probability: e.probability,
 		quantity: e.gold,
 		time: e.hours,
 		material: "赤金",
 		amount: e.amount
 	})));
-	let r = ni({
+	let r = ii({
 		layout: [{
 			type: "control",
 			level: 5
@@ -3823,29 +3845,29 @@ function hi(e, t) {
 		}],
 		settings: { preferMaxJieEfficiency: !0 }
 	}, { catalog: t }).plans[0]?.facilities.find((e) => e.facility.type === "trading")?.production;
-	return r ? gi(r) : void 0;
+	return r ? vi(r) : void 0;
 }
-function gi(e) {
-	return mi(e.orders ?? []);
+function vi(e) {
+	return gi(e.orders ?? []);
 }
-function _i(e, t, n) {
+function yi(e, t, n) {
 	Object.entries(t).forEach(([t, r]) => {
-		oi(e, t, r * n);
+		ci(e, t, r * n);
 	});
 }
-function vi(e, t, n, r = {}) {
+function bi(e, t, n, r = {}) {
 	let i = r.ruleset ? {
 		...t,
 		ruleset: r.ruleset
-	} : t, a = Math.max(0, n.无人机 ?? 0), o = a * 3 / 60, s = e.settings?.lmdDroneStrategy?.trim(), c = ai(e), l = r.lmdDroneStrategies ?? ii, u = ci(s || (c ? l[c] ?? "" : ""), i);
+	} : t, a = Math.max(0, n.无人机 ?? 0), o = a * 3 / 60, s = e.settings?.lmdDroneStrategy?.trim(), c = si(e), l = r.lmdDroneStrategies ?? oi, u = ui(s || (c ? l[c] ?? "" : ""), i);
 	!s && c !== void 0 && u.strategy && u.strategy.level !== c && (u = { error: `${c}级贸易站策略必须以“${c}”开头` });
-	let d = pi(e, r.efficiencyResult ?? ni(e, { catalog: i }), i), f = d.some((e) => e.product === "龙门币") && u.strategy ? hi(u.strategy, i) : void 0, p = ri.flatMap((e) => {
+	let d = hi(e, r.efficiencyResult ?? ii(e, { catalog: i }), i), f = d.some((e) => e.product === "龙门币") && u.strategy ? _i(u.strategy, i) : void 0, p = ai.flatMap((e) => {
 		if (e === "龙门币") {
 			let t = u.strategy;
-			return !f || !t ? [] : [yi("龙门币策略", e, f, a, o)];
+			return !f || !t ? [] : [xi("龙门币策略", e, f, a, o)];
 		}
 		let t = d.find((t) => t.product === e);
-		return t ? [yi(t.key, t.product, t, a, o, t.sourceLabel)] : [];
+		return t ? [xi(t.key, t.product, t, a, o, t.sourceLabel)] : [];
 	});
 	return {
 		dailyDrones: a,
@@ -3854,9 +3876,9 @@ function vi(e, t, n, r = {}) {
 		scenarios: p
 	};
 }
-function yi(e, t, n, r, i, a) {
+function xi(e, t, n, r, i, a) {
 	let o = { 无人机: -r };
-	return oi(o, t, n.amountPerHour * i), _i(o, n.materialPerHour, i), {
+	return ci(o, t, n.amountPerHour * i), yi(o, n.materialPerHour, i), {
 		key: e,
 		product: t,
 		...a ? { sourceLabel: a } : {},
@@ -3869,7 +3891,7 @@ function yi(e, t, n, r, i, a) {
 }
 //#endregion
 //#region src/utils/specialOperatorMappings.ts
-var bi = [
+var Si = [
 	{
 		room: "manufacture",
 		product: "中级作战记录",
@@ -3908,28 +3930,28 @@ var bi = [
 		]
 	}
 ];
-function xi(e) {
+function Ci(e) {
 	return typeof e == "object" && !!e && !Array.isArray(e);
 }
-function Si(e, t, n) {
-	return bi.find((r) => r.room === e && r.percentage === n && (r.product === void 0 || r.product === t));
+function wi(e, t, n) {
+	return Si.find((r) => r.room === e && r.percentage === n && (r.product === void 0 || r.product === t));
 }
-function Ci(e, t) {
+function Ti(e, t) {
 	let n = Pe(e), r = /* @__PURE__ */ new Map(), i = [];
 	return n.plans.forEach((e, n) => {
 		let a = /* @__PURE__ */ new Set();
 		Object.values(e.rooms).forEach((e) => {
 			Array.isArray(e) && e.forEach((e) => {
-				xi(e) && Array.isArray(e.operators) && e.operators.forEach((e) => {
+				Ci(e) && Array.isArray(e.operators) && e.operators.forEach((e) => {
 					typeof e == "string" && !le(e) && !(t && fe(e, t)) && a.add(e);
 				});
 			});
 		}), Object.entries(e.rooms).forEach(([e, o]) => {
 			Array.isArray(o) && o.forEach((o, s) => {
-				if (!xi(o) || !Array.isArray(o.operators)) return;
+				if (!Ci(o) || !Array.isArray(o.operators)) return;
 				let c = o, l = e, u = c.operators ?? [], d = c.operatorStates, f = {};
 				c.operators = u.map((e, o) => {
-					let u = Si(l, c.product, e);
+					let u = wi(l, c.product, e);
 					if (u) {
 						let t = `${l}|${u.product ?? "*"}|${u.percentage}`, c = r.get(t) ?? 0, p = -1;
 						for (let e = 0; e < u.operators.length; e += 1) {
@@ -3980,7 +4002,7 @@ function Ci(e, t) {
 }
 //#endregion
 //#region src/utils/presentation.ts
-function wi(e) {
+function Ei(e) {
 	let t = Number(e.duration ?? 720);
 	return Math.round(t / 60 * 100) / 100;
 }
@@ -3990,22 +4012,22 @@ function W(e, t = 2) {
 		useGrouping: !1
 	});
 }
-function Ti(e) {
+function Di(e) {
 	return e < 0 ? `-${W(Math.abs(e))}` : W(e);
 }
-function Ei(e) {
+function Oi(e) {
 	return `${e >= 0 ? "+" : ""}${W(e)}`;
 }
-function Di(e) {
+function ki(e) {
 	let t = e.calculation;
 	if (!t) return [];
 	if (t.type === "tradeGap") {
 		let e = [`模式：${t.mode === "max" ? "最大效率" : "积分平均"}`, `差值基数：${W(t.gapBase)} × ${W(t.gapValue / Math.max(t.gapBase, 1))}% = ${W(t.gapValue)}%`];
-		return t.mode === "integral" && e.push(`期望单耗时：${W(t.expectedOrderHours ?? 0)} 小时，首件进度：${W(t.firstItemProgress * 100)}%`, `完成订单：${W(t.completedOrders)}，每单净变化：${Ei(-t.decrement)}%${t.orderIncrement > 0 ? `（订单效率补偿 ${Ei(t.orderIncrement)}%）` : ""}`, `整站效率平均：${W(t.averageEfficiency)}%（初始 ${W(t.initialEfficiency)}%）`), t.fallbackReason && e.push(t.fallbackReason === "fixedOrder" ? "固定订单不参与逐单衰减，按最大效率计算" : "没有可用的订单分布，按最大效率计算"), e;
+		return t.mode === "integral" && e.push(`期望单耗时：${W(t.expectedOrderHours ?? 0)} 小时，首件进度：${W(t.firstItemProgress * 100)}%`, `完成订单：${W(t.completedOrders)}，每单净变化：${Oi(-t.decrement)}%${t.orderIncrement > 0 ? `（订单效率补偿 ${Oi(t.orderIncrement)}%）` : ""}`, `整站效率平均：${W(t.averageEfficiency)}%（初始 ${W(t.initialEfficiency)}%）`), t.fallbackReason && e.push(t.fallbackReason === "fixedOrder" ? "固定订单不参与逐单衰减，按最大效率计算" : "没有可用的订单分布，按最大效率计算"), e;
 	}
 	if (t.type === "stat") {
-		let n = t.steps.map((e) => `${Ti(e.value)} × ${W(e.endHours - e.startHours)}`).join(" + ");
-		return [`逐时段折算：${t.steps.map((e) => `${W(e.startHours)}-${W(e.endHours)} 小时：${Ti(e.value)}%`).join("；")}`, t.durationHours > 0 ? `加权平均：(${n}) ÷ ${W(t.durationHours)} = ${Ti(e.value)}%` : "加权平均：队列时长为 0，结果为 0%"];
+		let n = t.steps.map((e) => `${Di(e.value)} × ${W(e.endHours - e.startHours)}`).join(" + ");
+		return [`逐时段折算：${t.steps.map((e) => `${W(e.startHours)}-${W(e.endHours)} 小时：${Di(e.value)}%`).join("；")}`, t.durationHours > 0 ? `加权平均：(${n}) ÷ ${W(t.durationHours)} = ${Di(e.value)}%` : "加权平均：队列时长为 0，结果为 0%"];
 	}
 	if (t.type === "workHours") {
 		let n = t.durationHours > 0 ? `效率：${W(t.baseValue)}% × ${W(t.activeHours)} ÷ ${W(t.durationHours)} = ${W(e.value)}%` : "效率：队列时长为 0，结果为 0%";
@@ -4026,8 +4048,8 @@ function Di(e) {
 	}
 	return c;
 }
-function Oi(e) {
-	return Di(e).map((e) => {
+function Ai(e) {
+	return ki(e).map((e) => {
 		let t = e.indexOf("：");
 		return t < 0 ? { value: e } : {
 			label: e.slice(0, t + 1),
@@ -4035,10 +4057,10 @@ function Oi(e) {
 		};
 	});
 }
-function ki(e) {
+function ji(e) {
 	return W(e);
 }
-var Ai = {
+var Mi = {
 	...Ee,
 	线索: "线索",
 	无人机: "无人机",
@@ -4050,25 +4072,25 @@ var Ai = {
 };
 function G(e) {
 	let t = k(e);
-	return Ai[t] ?? t;
+	return Mi[t] ?? t;
 }
-function ji(e) {
+function Ni(e) {
 	return G(e);
 }
-function Mi(e) {
+function Pi(e) {
 	return e?.length ? `更容易获得${e.map((e) => typeof e == "number" ? `线索${e}` : e === "unowned" ? "尚未拥有的线索" : "已经拥有的线索").join("、")}` : "";
 }
-function Ni(e, t) {
+function Fi(e, t) {
 	return t * (e.conversion?.amountPerUnit ?? 1);
 }
-function Pi(e) {
+function Ii(e) {
 	return e.kind === "base" ? "基础消耗速度" : e.kind === "controlWorkers" ? `控制中枢干员减耗（${e.count ?? 0}人）` : e.kind === "facilityWorkers" ? `同设施干员减耗（${e.count ?? 0}人）` : `${[e.operator, e.skill].filter(Boolean).join(" · ") || "技能"}${e.stat === "moodRecover" ? "恢复" : "消耗"}`;
 }
-function Fi(e) {
+function Li(e) {
 	let [t, ...n] = e.rateDetails;
 	return t ? `${W(t.value)}${n.map((e) => ` ${e.value >= 0 ? "+" : "-"} ${W(Math.abs(e.value))}`).join("")} = ${W(e.costRate)}/小时` : `0 = ${W(e.costRate)}/小时`;
 }
-var Ii = {
+var Ri = {
 	tradeSpd: "贸易效率",
 	tradeGapEff: "订单差值效率",
 	tradeNetEff: "贸易净效率",
@@ -4093,7 +4115,7 @@ var Ii = {
 	moodSwap: "心情交换",
 	skillTagConvert: "技能类别转换",
 	operatorTraining: "干员练度效率"
-}, Li = /* @__PURE__ */ new Set([
+}, zi = /* @__PURE__ */ new Set([
 	"tradeSpd",
 	"tradeGapEff",
 	"tradeNetEff",
@@ -4107,16 +4129,16 @@ var Ii = {
 	"abyssalBoost",
 	"operatorTraining"
 ]);
-function Ri(e) {
-	return Ii[e] ?? "其他效果";
-}
-function zi(e, t) {
-	return `${Ei(t)}${Li.has(e) ? "%" : ""}`;
-}
 function Bi(e) {
-	return Li.has(e) ? "%" : "";
+	return Ri[e] ?? "其他效果";
 }
-function Vi(e, t = !1) {
+function Vi(e, t) {
+	return `${Oi(t)}${zi.has(e) ? "%" : ""}`;
+}
+function Hi(e) {
+	return zi.has(e) ? "%" : "";
+}
+function Ui(e, t = !1) {
 	let n = e.baseMaterialPerHour ?? e.materialPerHour ?? {}, r = t ? e.effectiveMaterialPerHour ?? e.materialPerHour ?? {} : e.materialPerHour ?? {};
 	return [.../* @__PURE__ */ new Set([...Object.keys(n), ...Object.keys(r)])].map((e) => ({
 		material: e,
@@ -4124,18 +4146,18 @@ function Vi(e, t = !1) {
 		baseAmount: n[e] ?? 0
 	})).filter(({ amount: e, baseAmount: t }) => Math.abs(e) > 1e-6 || Math.abs(t) > 1e-6);
 }
-function Hi(e) {
+function Wi(e) {
 	return `${W(e)} 小时`;
 }
-function Ui(e) {
+function Gi(e) {
 	return e.overflowed === void 0 ? "未启用容量模拟" : e.overflowed ? "计划内会爆仓" : "计划内不爆仓";
 }
 //#endregion
 //#region src/utils/resultPresentation.ts
-function Wi(e, t) {
+function Ki(e, t) {
 	return e.moods.filter((e) => e.working && (e.facilityId === t.facility.id || t.facility.type === "power" && e.facility === "power"));
 }
-function Gi(e) {
+function qi(e) {
 	return e.plans.flatMap((e, t) => {
 		let n = e.dormitoryRecoveries.length > 0 ? [{
 			plan: e,
@@ -4152,7 +4174,7 @@ function Gi(e) {
 			plan: e,
 			planIndex: t,
 			facility: n,
-			moods: Wi(e, n),
+			moods: Ki(e, n),
 			droneAccelerations: e.droneAccelerations.filter((e) => e.facilityId === n.facility.id)
 		})), i = e.moods.filter((e) => e.facility === "control" && e.working), a = r.findIndex(({ facility: e }) => e?.facility.type === "recycle");
 		return r.splice(a >= 0 ? a + 1 : r.length, 0, ...n), i.length > 0 ? [{
@@ -4162,7 +4184,7 @@ function Gi(e) {
 		}, ...r] : r;
 	});
 }
-function Ki(e, t, n = {}) {
+function Ji(e, t, n = {}) {
 	let r = /* @__PURE__ */ new Map();
 	return t.forEach((t) => {
 		let i = t.dormitoryRecoveries ? "dormitory-recovery" : t.facility?.facility.id ?? t.dormitory?.id ?? "control", a = t.facility ? n.facilityLabel?.(t.facility) ?? `${O[t.facility.facility.type]} ${t.facility.facility.index + 1}` : t.dormitoryRecoveries ? O.dormitory : t.dormitory ? `${O.dormitory} ${t.dormitory.index + 1}` : O.control, o = r.get(i);
@@ -4179,7 +4201,7 @@ function Ki(e, t, n = {}) {
 		s && (s.step || (o.activeColumnCount += 1), s.step = t);
 	}), [...r.values()];
 }
-function qi(e) {
+function Yi(e) {
 	return {
 		name: e.name,
 		probability: e.probability,
@@ -4189,7 +4211,7 @@ function qi(e) {
 		...e.amount === void 0 ? {} : { amount: e.amount }
 	};
 }
-function Ji(e, t, n) {
+function Xi(e, t, n) {
 	let r = e.baseMaterialPerHour ?? e.materialPerHour ?? {}, i = e.effectiveMaterialPerHour ?? e.materialPerHour ?? {};
 	return [.../* @__PURE__ */ new Set([...Object.keys(r), ...Object.keys(i)])].map((e) => ({
 		material: e,
@@ -4202,20 +4224,20 @@ function Ji(e, t, n) {
 		queueTotal: i * t
 	}));
 }
-function Yi(e, t) {
+function Zi(e, t) {
 	t.forEach((t) => {
 		let n = e.find((e) => e.material === t.material);
 		n ? (n.baseAmountPerHour += t.baseAmountPerHour, n.dailyAmount += t.dailyAmount, n.queueTotal += t.queueTotal) : e.push({ ...t });
 	});
 }
-function Xi(e, t, n = {}) {
+function Qi(e, t, n = {}) {
 	return e.dailyHours <= 0 ? [] : e.plans.map((r, i) => {
 		let a = /* @__PURE__ */ new Map(), o = {};
 		return r.facilities.forEach((t) => {
 			let i = t.production;
 			if (!i) return;
-			Gt(o, i, r.durationHours);
-			let s = i.baseAmountPerHour, c = i.amountPerHour, l = i.effectiveAmountPerHour ?? c, u = Ji(i, r.durationHours, e.dailyHours), d = a.get(i.product) ?? {
+			qt(o, i, r.durationHours);
+			let s = i.baseAmountPerHour, c = i.amountPerHour, l = i.effectiveAmountPerHour ?? c, u = Xi(i, r.durationHours, e.dailyHours), d = a.get(i.product) ?? {
 				product: i.product,
 				baseEfficiency: 0,
 				totalEfficiency: 0,
@@ -4227,7 +4249,7 @@ function Xi(e, t, n = {}) {
 				materials: [],
 				facilities: []
 			};
-			Yi(d.materials, u), d.baseEfficiency += t.baseEfficiency, d.totalEfficiency += t.efficiency, d.baseOutputPerHour += s, d.totalOutputPerHour += c, d.selectedOutputPerHour += l, d.queueTotal += l * r.durationHours, d.facilities.push({
+			Zi(d.materials, u), d.baseEfficiency += t.baseEfficiency, d.totalEfficiency += t.efficiency, d.baseOutputPerHour += s, d.totalOutputPerHour += c, d.selectedOutputPerHour += l, d.queueTotal += l * r.durationHours, d.facilities.push({
 				label: n.facilityLabel?.(t) ?? `${O[t.facility.type]} ${t.facility.index + 1}`,
 				baseEfficiency: t.baseEfficiency,
 				totalEfficiency: t.efficiency,
@@ -4235,7 +4257,7 @@ function Xi(e, t, n = {}) {
 				totalOutputPerHour: c,
 				selectedOutputPerHour: l,
 				materials: u,
-				orders: (i.orders ?? []).map((e) => qi(e))
+				orders: (i.orders ?? []).map((e) => Yi(e))
 			}), a.set(i.product, d);
 		}), {
 			plan: r,
@@ -4244,33 +4266,33 @@ function Xi(e, t, n = {}) {
 				...t,
 				dailyContribution: t.selectedOutputPerHour * r.durationHours * 24 / e.dailyHours
 			})),
-			sanity: Kt(Object.fromEntries(Object.entries(o).map(([t, n]) => [t, n * 24 / e.dailyHours])), t)
+			sanity: Jt(Object.fromEntries(Object.entries(o).map(([t, n]) => [t, n * 24 / e.dailyHours])), t)
 		};
 	}).filter((e) => e.products.length > 0);
 }
-function Zi(e) {
+function $i(e) {
 	let t = {};
 	e.dailyProductions.forEach((n) => {
-		e.maaDroneAcceleration?.enabled && n.product === "无人机" || Gt(t, n, 24);
+		e.maaDroneAcceleration?.enabled && n.product === "无人机" || qt(t, n, 24);
 	});
 	let n = e.dailyOutputs.find((e) => e.product === "信用");
 	return n && (t.信用 = n.amountPerDay), t;
 }
-function Qi(e) {
+function ea(e) {
 	if (e === "赤金") return {
 		factor: 500,
 		label: "赤金点数"
 	};
 	if (e === "中级作战记录") return {
-		factor: Rt,
+		factor: Bt,
 		label: "经验点数"
 	};
 }
-function $i(e, t) {
+function ta(e, t) {
 	return e[t] ?? 0;
 }
-function ea(e, t, n, r, i) {
-	let a = Qi(e), o = n?.items.find((t) => t.resource === e), s = t[e] ?? r ?? 0, c = a?.label ?? o?.amountUnit ?? G(e), l = s * (a?.factor ?? 1), u = o?.contribution ?? (n?.complete ? 0 : void 0), d = r === void 0 || !a ? void 0 : r * a.factor;
+function na(e, t, n, r, i) {
+	let a = ea(e), o = n?.items.find((t) => t.resource === e), s = t[e] ?? r ?? 0, c = a?.label ?? o?.amountUnit ?? G(e), l = s * (a?.factor ?? 1), u = o?.contribution ?? (n?.complete ? 0 : void 0), d = r === void 0 || !a ? void 0 : r * a.factor;
 	return {
 		product: e,
 		...i === void 0 ? {} : { sourceFacility: i },
@@ -4284,11 +4306,11 @@ function ea(e, t, n, r, i) {
 		showNet: r === void 0 || Math.abs(s - r) > 1e-6
 	};
 }
-function ta(e, t, n, r = {}) {
+function ra(e, t, n, r = {}) {
 	let i = e.dailyOutputs.filter((e) => e.kind === "production"), a = new Set(i.map((e) => e.product));
-	return [...i.map((e) => ea(e.product, t, n, e.amountPerDay, r.sourceFacilityForProduct?.(e.product))), ...e.dailyOutputs.filter((e) => e.kind === "net" && !a.has(e.product)).map((e) => ea(e.product, t, n, void 0, r.sourceFacilityForProduct?.(e.product)))];
+	return [...i.map((e) => na(e.product, t, n, e.amountPerDay, r.sourceFacilityForProduct?.(e.product))), ...e.dailyOutputs.filter((e) => e.kind === "net" && !a.has(e.product)).map((e) => na(e.product, t, n, void 0, r.sourceFacilityForProduct?.(e.product)))];
 }
-function na(e, t) {
+function ia(e, t) {
 	Object.entries(t).forEach(([t, n]) => {
 		if (n !== void 0) {
 			let r = e;
@@ -4296,16 +4318,16 @@ function na(e, t) {
 		}
 	});
 }
-function ra(e, t) {
+function aa(e, t) {
 	let n = { ...t }, r = e.maaDroneAcceleration;
 	return !r?.enabled || e.dailyHours <= 0 || r.details.forEach((t) => {
-		na(n, {
+		ia(n, {
 			[t.product]: -t.extraAmount * 24 / e.dailyHours,
 			...Object.fromEntries(Object.entries(t.extraMaterial).map(([t, n]) => [t, -n * 24 / e.dailyHours]))
 		});
 	}), n;
 }
-function ia(e, ...t) {
+function oa(e, ...t) {
 	let n = /* @__PURE__ */ new Set([e]);
 	return t.forEach((e) => {
 		Object.entries(e).forEach(([e, t]) => {
@@ -4313,29 +4335,29 @@ function ia(e, ...t) {
 		});
 	}), [...n];
 }
-function aa(e, t, n, r, i) {
-	return r.filter((n) => n !== "无人机" && (n === e || Math.abs($i(t, n)) > 1e-6)).map((r) => ea(r, t, void 0, r === e ? n : void 0, i?.(r)));
+function sa(e, t, n, r, i) {
+	return r.filter((n) => n !== "无人机" && (n === e || Math.abs(ta(t, n)) > 1e-6)).map((r) => na(r, t, void 0, r === e ? n : void 0, i?.(r)));
 }
-function oa(e, t, n, r = {}) {
+function ca(e, t, n, r = {}) {
 	return e.dailyHours <= 0 ? [] : t.scenarios.map((t) => {
-		let i = e.dailyProductions.find((e) => e.product === t.product), a = i ? (i.effectiveAmountPerDay ?? i.amountPerDay) - (e.maaDroneAcceleration?.details.filter((e) => e.product === t.product).reduce((t, n) => t + n.extraAmount * 24 / e.dailyHours, 0) ?? 0) : 0, o = ra(e, n);
-		na(o, t.extraFlow);
-		let s = ia(t.product, t.extraFlow), c = $i(t.extraFlow, t.product);
+		let i = e.dailyProductions.find((e) => e.product === t.product), a = i ? (i.effectiveAmountPerDay ?? i.amountPerDay) - (e.maaDroneAcceleration?.details.filter((e) => e.product === t.product).reduce((t, n) => t + n.extraAmount * 24 / e.dailyHours, 0) ?? 0) : 0, o = aa(e, n);
+		ia(o, t.extraFlow);
+		let s = oa(t.product, t.extraFlow), c = ta(t.extraFlow, t.product);
 		return {
 			scenario: t,
 			views: [{
 				key: "extra",
 				label: "无人机额外产出与消耗",
-				cards: aa(t.product, t.extraFlow, c, s, r.sourceFacilityForProduct)
+				cards: sa(t.product, t.extraFlow, c, s, r.sourceFacilityForProduct)
 			}, {
 				key: "accelerated",
 				label: "全部无人机加速后",
-				cards: aa(t.product, o, a + c, s, r.sourceFacilityForProduct)
+				cards: sa(t.product, o, a + c, s, r.sourceFacilityForProduct)
 			}]
 		};
 	});
 }
-function sa(e, t) {
+function la(e, t) {
 	let n = (e) => e.basePointDetails.filter((e) => !t || t.has(e.term));
 	return e.plans.some((e) => n(e).length > 0) ? e.plans.map((e, t) => ({
 		plan: e,
@@ -4343,7 +4365,7 @@ function sa(e, t) {
 		points: n(e)
 	})) : [];
 }
-function ca(e) {
+function ua(e) {
 	let t = e.maaDroneAcceleration?.details ?? [], n = e.maaDroneAcceleration?.candidates ?? [];
 	return e.plans.map((e, r) => ({
 		plan: e,
@@ -4352,45 +4374,45 @@ function ca(e) {
 		candidates: n.filter((e) => e.planIndex === r)
 	}));
 }
-function la(e, t) {
+function da(e, t) {
 	let { facility: n } = e;
 	if (n.type === "power") return O[n.type];
 	let r = t.filter((e) => e.type === n.type).length;
 	return `${O[n.type]}${r > 1 ? ` ${n.index + 1}` : ""}`;
 }
-function ua(e, t) {
+function fa(e, t) {
 	let n = [e.operator, e.skill].filter(Boolean).join(" · "), r = O[e.facility] ?? e.facility;
 	return e.kind === "convert" && e.from ? `${n}（${r}，由${t[e.from]?.name ?? e.from} × ${W(e.rate ?? 0)}派生）` : `${n}（${r}）`;
 }
-function da(e, t) {
+function pa(e, t) {
 	return t[e]?.name ?? e;
 }
-function fa(e, t) {
+function ma(e, t) {
 	return !e.inherited || e.inheritedFromPlanIndex === void 0 ? "" : `继承自 ${t[e.inheritedFromPlanIndex]?.name || `队列${e.inheritedFromPlanIndex + 1}`}`;
 }
-function pa(e, t) {
+function ha(e, t) {
 	return e === "信用" ? "meeting" : t.dailyFacilities.find((t) => t.production?.product === e)?.facility.type;
 }
-function ma(e, t) {
-	let n = t.dailyAmounts ?? Zi(e), r = Kt(n, t.sanityValues), i = Gi(e), a = {
+function ga(e, t) {
+	let n = t.dailyAmounts ?? $i(e), r = Jt(n, t.sanityValues), i = qi(e), a = {
 		sourceFacilityForProduct: t.sourceFacilityForProduct,
 		facilityLabel: t.facilityLabel
 	};
 	return {
 		calculationSteps: i,
-		calculationStepGroups: Ki(e, i, a),
-		dailyOutputQueueDetails: Xi(e, t.sanityValues, a),
+		calculationStepGroups: Ji(e, i, a),
+		dailyOutputQueueDetails: Qi(e, t.sanityValues, a),
 		dailySanityAmounts: n,
 		dailySanityResult: r,
-		dailyOutputCards: ta(e, n, r, a),
-		droneScenarioDisplays: t.droneAcceleration ? oa(e, t.droneAcceleration, n, a) : [],
-		basePointQueueDetails: sa(e, t.visibleBasePointTerms),
-		maaDroneQueueDetails: ca(e)
+		dailyOutputCards: ra(e, n, r, a),
+		droneScenarioDisplays: t.droneAcceleration ? ca(e, t.droneAcceleration, n, a) : [],
+		basePointQueueDetails: la(e, t.visibleBasePointTerms),
+		maaDroneQueueDetails: ua(e)
 	};
 }
 //#endregion
 //#region src/utils/notices.ts
-var ha = [
+var _a = [
 	{
 		code: "efficiency-data-error",
 		label: "效率数据读取失败",
@@ -4472,7 +4494,7 @@ var ha = [
 		level: "info"
 	}
 ];
-function ga(e) {
+function va(e) {
 	let t = [], n = e.document, r = n?.layout?.reduce((e, t) => {
 		let n = Ne(t.type, t.level);
 		return n >= 0 ? e.provided += n : e.used += -n, e.net = e.provided - e.used, e;
@@ -4524,7 +4546,7 @@ function ga(e) {
 			message: "同一队列存在重复干员",
 			details: r
 		});
-		let i = Ci(n, e.catalog).issues;
+		let i = Ti(n, e.catalog).issues;
 		i.length > 0 && t.push({
 			code: "special-operator-mapping",
 			level: "warning",
@@ -4599,8 +4621,8 @@ function ga(e) {
 	let m = a.plans.flatMap((e, t) => e.facilities.flatMap((r) => {
 		let i = r.production;
 		if (!i?.overflowed || i.breachTime === void 0) return [];
-		let a = r.facility.type === "power" ? e.moods.filter((e) => e.facility === "power").map((e) => e.operator) : e.moods.filter((e) => e.facilityId === r.facility.id).map((e) => e.operator), o = i.breachTime <= 0 ? "将立即爆仓" : `将在工作 ${Hi(i.breachTime)}后爆仓`;
-		return [`${e.name || `队列${t + 1}`} · ${la(r, n?.layout ?? [])} · ${a.join("、") || "无干员"}：${o}`];
+		let a = r.facility.type === "power" ? e.moods.filter((e) => e.facility === "power").map((e) => e.operator) : e.moods.filter((e) => e.facilityId === r.facility.id).map((e) => e.operator), o = i.breachTime <= 0 ? "将立即爆仓" : `将在工作 ${Wi(i.breachTime)}后爆仓`;
+		return [`${e.name || `队列${t + 1}`} · ${da(r, n?.layout ?? [])} · ${a.join("、") || "无干员"}：${o}`];
 	}));
 	return m.length > 0 && t.push({
 		code: "overflow-risk",
@@ -4609,7 +4631,7 @@ function ga(e) {
 		details: m
 	}), t;
 }
-function _a(e) {
+function ya(e) {
 	let t = e.plans.flatMap((t, n) => Ce.flatMap((r) => {
 		let i = t.rooms[r];
 		if (!Array.isArray(i)) return [];
@@ -4634,8 +4656,8 @@ function _a(e) {
 }
 //#endregion
 //#region src/utils/resultDisplay.ts
-var va = "net", ya = "sanity", ba = "sanity-missing", xa = "points";
-function Sa(e) {
+var ba = "net", xa = "sanity", Sa = "sanity-missing", Ca = "points";
+function wa(e) {
 	let t = "", n = [];
 	for (let r of e) {
 		if (typeof r == "string") {
@@ -4652,10 +4674,10 @@ function Sa(e) {
 		raws: n
 	};
 }
-function Ca(e) {
-	return e.signed === !0 ? Ei(e.value) : W(e.value);
+function Ta(e) {
+	return e.signed === !0 ? Oi(e.value) : W(e.value);
 }
-function K(e, t = Ca) {
+function K(e, t = Ta) {
 	let n = e.raws;
 	return n === void 0 || n.length === 0 ? e.template : e.template.replace(/\{(\d+)\}/g, (e, r) => {
 		let i = n[Number(r)];
@@ -4663,19 +4685,19 @@ function K(e, t = Ca) {
 	});
 }
 function q(...e) {
-	return Sa(e);
+	return wa(e);
 }
 function J(e) {
 	return { template: e };
 }
 function Y(e, t = "number") {
-	return Sa([{
+	return wa([{
 		value: e,
 		format: t
 	}]);
 }
 function X(e, t, n) {
-	return Sa([{
+	return wa([{
 		value: e,
 		format: t
 	}, n]);
@@ -4686,8 +4708,8 @@ function Z(e, t = "number") {
 		format: t
 	};
 }
-function wa(e, t, n = xa) {
-	let r = Qi(t);
+function Ea(e, t, n = Ca) {
+	let r = ea(t);
 	if (r !== void 0) return n === "raw" ? [
 		t,
 		" × ",
@@ -4705,10 +4727,10 @@ function wa(e, t, n = xa) {
 		"）"
 	];
 }
-function Ta(e, t, n, r, i = {}) {
-	let a = Qi(t);
+function Da(e, t, n, r, i = {}) {
+	let a = ea(t);
 	if (a === void 0) return;
-	let o = n ?? xa, s = i.unitSuffix ?? "", c = i.prefix ?? "";
+	let o = n ?? Ca, s = i.unitSuffix ?? "", c = i.prefix ?? "";
 	return o === "raw" ? i.resourceFirst ? [
 		c,
 		t,
@@ -4748,7 +4770,7 @@ function Ta(e, t, n, r, i = {}) {
 	];
 }
 function Q(e, t, n, r, i, a = {}) {
-	let o = Ta(e, t, n, r, a);
+	let o = Da(e, t, n, r, a);
 	return o === void 0 ? i : q(...o);
 }
 function $(e, t, n) {
@@ -4758,7 +4780,7 @@ function $(e, t, n) {
 		value: n
 	};
 }
-function Ea(e, t, n, r) {
+function Oa(e, t, n, r) {
 	return {
 		key: e,
 		...t === void 0 ? {} : { label: t },
@@ -4766,65 +4788,65 @@ function Ea(e, t, n, r) {
 		...r === void 0 ? {} : { sections: r }
 	};
 }
-function Da(e, t) {
+function ka(e, t) {
 	return e.name || `队列${t + 1}`;
 }
-function Oa(e) {
+function Aa(e) {
 	return q(" · ", Z(e, "number"), " 小时");
 }
-function ka(e, t) {
+function ja(e, t) {
 	let n = e.facility;
-	return n ? fa(n, t.plans) : "";
+	return n ? ma(n, t.plans) : "";
 }
-function Aa(e, t) {
+function Ma(e, t) {
 	return q(" · ", Z(t.durationHours, "number"), " 小时", ...e.inheritedLabel ? ["· ", e.inheritedLabel] : []);
 }
-function ja(e, t, n, r = xa) {
-	let i = [], a = Qi(e.product);
+function Na(e, t, n, r = Ca) {
+	let i = [], a = ea(e.product);
 	if (e.showNet) {
 		let t = r;
 		if (a === void 0) i.push({
-			key: va,
+			key: ba,
 			value: q("净收入 ", Z(e.netAmount, "signed"), ` ${e.netUnit}`)
 		});
 		else if (t === "both") i.push({
-			key: va,
+			key: ba,
 			value: q("净收入 ", Z(e.netResourceAmount, "signed"), "（", Z(e.netAmount, "signed"), "）")
 		});
 		else if (e.grossAmount !== void 0) {
 			let n = t === "raw", r = n ? G(e.product) : a.label;
 			i.push({
-				key: va,
+				key: ba,
 				value: q("净收入 ", Z(n ? e.netResourceAmount : e.netAmount, "signed"), ` ${r}`)
 			});
 		}
 	}
 	return i.push(...t), n && i.push(e.netContribution === void 0 ? {
-		key: ba,
+		key: Sa,
 		value: J("未计入")
 	} : {
-		key: ya,
+		key: xa,
 		value: q(Z(e.netContribution, "signed"), " 理智")
 	}), i;
 }
-function Ma(e, t, n, r = [], i = xa) {
-	let a = t.grossAmount, o = a ?? t.netResourceAmount, s = Qi(t.product), c = a === void 0 ? "signed" : "number", l = i === "points" ? s?.label : i === "raw" && s !== void 0 ? t.product : void 0, u = i === "points" && s ? o * s.factor : o, d = i === "both" && s ? q(Z(o, c), "（", Z(o * s.factor, c), "）") : Y(u, c);
+function Pa(e, t, n, r = [], i = Ca) {
+	let a = t.grossAmount, o = a ?? t.netResourceAmount, s = ea(t.product), c = a === void 0 ? "signed" : "number", l = i === "points" ? s?.label : i === "raw" && s !== void 0 ? t.product : void 0, u = i === "points" && s ? o * s.factor : o, d = i === "both" && s ? q(Z(o, c), "（", Z(o * s.factor, c), "）") : Y(u, c);
 	return {
 		key: e,
 		product: t.product,
 		...t.sourceFacility === void 0 ? {} : { sourceFacility: t.sourceFacility },
 		main: d,
 		...l === void 0 ? {} : { mainUnit: l },
-		lines: ja(t, r, n, i)
+		lines: Na(t, r, n, i)
 	};
 }
-function Na(e, t) {
-	let n = e.dailyHours > 0 ? t.dailyAmounts ?? Zi(e) : void 0, r = n ? Kt(n, t.sanityValues) : void 0, i = n && r ? ta(e, n, r, { sourceFacilityForProduct: t.sourceFacilityForProduct }) : [];
+function Fa(e, t) {
+	let n = e.dailyHours > 0 ? t.dailyAmounts ?? $i(e) : void 0, r = n ? Jt(n, t.sanityValues) : void 0, i = n && r ? ra(e, n, r, { sourceFacilityForProduct: t.sourceFacilityForProduct }) : [];
 	return {
 		key: "daily-output",
 		label: "每日产出",
 		cycleHours: q(Z(e.dailyHours, "number"), " 小时"),
-		tiles: i.map((e) => Ma(`daily-${e.product}`, e, !0, [], t.resourceAmountDisplayMode)),
+		tiles: i.map((e) => Pa(`daily-${e.product}`, e, !0, [], t.resourceAmountDisplayMode)),
 		...r ? { totalTile: {
 			key: "daily-sanity-total",
 			product: "理智",
@@ -4835,7 +4857,7 @@ function Na(e, t) {
 		...r && !r.complete ? { warning: `总理智不完整：未设置${r.missing.join("、")}价值` } : {}
 	};
 }
-function Pa(e) {
+function Ia(e) {
 	return {
 		label: "无人机使用策略",
 		inputLabel: "本排班表专用策略（可选）",
@@ -4845,10 +4867,10 @@ function Pa(e) {
 		...e.droneAcceleration?.strategyError === void 0 ? {} : { strategyError: e.droneAcceleration.strategyError }
 	};
 }
-function Fa(e, t) {
+function La(e, t) {
 	let n = t.droneAcceleration;
-	return n ? oa(e, n, t.dailyAmounts ?? Zi(e), { sourceFacilityForProduct: t.sourceFacilityForProduct }).map((e) => {
-		let n = e.scenario, r = t.resourceAmountDisplayMode ?? xa, i = Qi(n.product), a = r === "both" && i !== void 0 ? q("基础 ", Z(n.baseAmountPerHour, "number"), "/小时（", Z(n.baseAmountPerHour * i.factor, "number"), "）") : Q(n.baseAmountPerHour, n.product, r, "number", q("基础 ", Z(n.baseAmountPerHour, "number"), "/小时"), {
+	return n ? ca(e, n, t.dailyAmounts ?? $i(e), { sourceFacilityForProduct: t.sourceFacilityForProduct }).map((e) => {
+		let n = e.scenario, r = t.resourceAmountDisplayMode ?? Ca, i = ea(n.product), a = r === "both" && i !== void 0 ? q("基础 ", Z(n.baseAmountPerHour, "number"), "/小时（", Z(n.baseAmountPerHour * i.factor, "number"), "）") : Q(n.baseAmountPerHour, n.product, r, "number", q("基础 ", Z(n.baseAmountPerHour, "number"), "/小时"), {
 			unitSuffix: "/小时",
 			prefix: "基础 "
 		});
@@ -4860,55 +4882,55 @@ function Fa(e, t) {
 			views: e.views.map((e) => ({
 				key: e.key,
 				label: e.label,
-				tiles: e.cards.map((n) => Ma(`${e.key}-${n.product}`, n, !1, [], t.resourceAmountDisplayMode))
+				tiles: e.cards.map((n) => Pa(`${e.key}-${n.product}`, n, !1, [], t.resourceAmountDisplayMode))
 			}))
 		};
 	}) : [];
 }
-function Ia(e, t, n) {
+function Ra(e, t, n) {
 	return Object.entries(e.extraMaterial).map(([e, r]) => $(`${t}-material-${e}`, J("无人机额外材料"), Q(r, e, n, "signed", q(G(e), " ", Z(r, "signed")), { resourceFirst: !0 })));
 }
-function La(e, t) {
+function za(e, t) {
 	return e.overflowed ? [$(`${t}-overflow`, J("无人机爆仓"), q("超出 ", Z(e.overflowAmount, "number"), "架"))] : [];
 }
-function Ra(e, t, n) {
+function Ba(e, t, n) {
 	return [
 		$(`${t}-base`, J("基础速率"), Q(e.baseAmountPerHour, e.product, n, "number", X(e.baseAmountPerHour, "number", "/小时"), { unitSuffix: "/小时" })),
 		$(`${t}-amount`, J("消耗无人机"), q(Z(e.droneAmount, "number"), "架")),
 		$(`${t}-hours`, J("加速时长"), q(Z(e.acceleratedHours, "number"), "小时")),
 		$(`${t}-extra`, J("无人机额外产出"), Q(e.extraAmount, e.product, n, "number", Y(e.extraAmount, "number"))),
-		...Ia(e, t, n),
-		...La(e, t)
+		...Ra(e, t, n),
+		...za(e, t)
 	];
 }
-function za(e, t, n) {
+function Va(e, t, n) {
 	return t.flatMap((t) => {
 		let r = `drone-${t.facilityId}-${t.order}`, i = e.plans[t.sourcePlanIndex];
 		return [
 			$(`${r}-room`, J("设施"), J(`${O[t.room]}${t.facilityIndex + 1}`)),
 			$(`${r}-order`, J("加速时机"), J(t.order === "pre" ? "换班前" : "换班后")),
-			$(`${r}-source`, J("来源队列"), J(i ? Da(i, t.sourcePlanIndex) : `队列${t.sourcePlanIndex + 1}`)),
+			$(`${r}-source`, J("来源队列"), J(i ? ka(i, t.sourcePlanIndex) : `队列${t.sourcePlanIndex + 1}`)),
 			$(`${r}-product`, J("产物"), J(G(t.product))),
-			...Ra(t, r, n)
+			...Ba(t, r, n)
 		];
 	});
 }
-function Ba(e, t) {
+function Ha(e, t) {
 	return e.flatMap((e) => {
 		let n = `facility-drone-${e.facilityId}-${e.order}`;
 		return [
 			$(`${n}-order`, J("加速时机"), J(e.order === "pre" ? "换班前" : "换班后")),
 			$(`${n}-product`, J("加速产物"), J(G(e.product))),
-			...Ra(e, n, t)
+			...Ba(e, n, t)
 		];
 	});
 }
-function Va(e, t) {
+function Ua(e, t) {
 	let n = e.maaDroneAcceleration;
 	if (!n?.enabled) return;
-	let r = ca(e).map((n) => {
+	let r = ua(e).map((n) => {
 		let r = n.candidates.filter((e) => !e.accelerated), i = [];
-		return n.details.length && i.push(Ea(`maa-${n.planIndex}-details`, void 0, za(e, n.details, t))), r.length && i.push({
+		return n.details.length && i.push(Oa(`maa-${n.planIndex}-details`, void 0, Va(e, n.details, t))), r.length && i.push({
 			key: `maa-${n.planIndex}-others`,
 			label: "其他设施加速收益",
 			rows: [],
@@ -4922,7 +4944,7 @@ function Va(e, t) {
 						unitSuffix: "/小时",
 						prefix: "基础 "
 					}),
-					q("额外 ", ...Ta(e.extraAmount, e.product, t, "number") ?? [Z(e.extraAmount, "number")], ...Object.entries(e.extraMaterial).flatMap(([e, n]) => [" · ", ...Ta(n, e, t, "signed", { resourceFirst: !0 }) ?? [
+					q("额外 ", ...Da(e.extraAmount, e.product, t, "number") ?? [Z(e.extraAmount, "number")], ...Object.entries(e.extraMaterial).flatMap(([e, n]) => [" · ", ...Da(n, e, t, "signed", { resourceFirst: !0 }) ?? [
 						G(e),
 						" ",
 						Z(n, "signed")
@@ -4931,8 +4953,8 @@ function Va(e, t) {
 			}))
 		}), {
 			key: `maa-${n.planIndex}`,
-			title: J(Da(n.plan, n.planIndex)),
-			subtitle: Oa(n.plan.durationHours),
+			title: J(ka(n.plan, n.planIndex)),
+			subtitle: Aa(n.plan.durationHours),
 			...n.candidates.length ? { badge: J(`${n.candidates.length} 项`) } : {},
 			sections: i,
 			...n.details.length ? {} : { empty: "当前队列未设置无人机加速" }
@@ -4945,7 +4967,7 @@ function Va(e, t) {
 		cards: r
 	};
 }
-function Ha(e, t, n, r = {}) {
+function Wa(e, t, n, r = {}) {
 	let i = r.includeBaseRate ?? !0, a = r.includeMaterialLabel === !1 ? "" : "材料消耗 · ";
 	return t.flatMap((t) => {
 		let r = G(t.material);
@@ -4962,14 +4984,14 @@ function Ha(e, t, n, r = {}) {
 		];
 	});
 }
-function Ua(e, t) {
-	return e.orders.map((n) => $(`${e.label}-order-${n.name}-name`, q(`订单摘要 · ${n.name} · `, Z(n.probability * 100, "number"), "%"), q(Z(n.quantity), " / ", Z(n.time, "number"), " 小时", ...n.material ? [" · ", ...wa(n.amount ?? 0, n.material, t) ?? [
+function Ga(e, t) {
+	return e.orders.map((n) => $(`${e.label}-order-${n.name}-name`, q(`订单摘要 · ${n.name} · `, Z(n.probability * 100, "number"), "%"), q(Z(n.quantity), " / ", Z(n.time, "number"), " 小时", ...n.material ? [" · ", ...Ea(n.amount ?? 0, n.material, t) ?? [
 		G(n.material),
 		" × ",
 		Z(n.amount ?? 0)
 	]] : [])));
 }
-function Wa(e, t) {
+function Ka(e, t) {
 	let n = [
 		$(`${e.product}-efficiency`, J("总效率"), X(e.totalEfficiency, "number", "%")),
 		$(`${e.product}-total-output`, J("总产出速率"), Q(e.totalOutputPerHour, e.product, t, "number", X(e.totalOutputPerHour, "number", "/小时"), { unitSuffix: "/小时" })),
@@ -4979,7 +5001,7 @@ function Wa(e, t) {
 	return e.materials.length && r.push({
 		key: `${e.product}-materials`,
 		label: "材料消耗合计",
-		rows: Ha(`${e.product}-material`, e.materials, t, {
+		rows: Wa(`${e.product}-material`, e.materials, t, {
 			includeBaseRate: !1,
 			includeMaterialLabel: !1
 		})
@@ -4994,8 +5016,8 @@ function Wa(e, t) {
 				$(`${n.label}-eff`, J("整体效率"), X(n.totalEfficiency, "number", "%")),
 				$(`${n.label}-base`, J("基础产出速率"), Q(n.baseOutputPerHour, e.product, t, "number", X(n.baseOutputPerHour, "number", "/小时"), { unitSuffix: "/小时" })),
 				$(`${n.label}-total`, J("实际产出速率"), Q(n.totalOutputPerHour, e.product, t, "number", X(n.totalOutputPerHour, "number", "/小时"), { unitSuffix: "/小时" })),
-				...Ha(`${n.label}-material`, n.materials, t),
-				...Ua(n, t)
+				...Wa(`${n.label}-material`, n.materials, t),
+				...Ga(n, t)
 			]
 		}))
 	}), {
@@ -5005,10 +5027,10 @@ function Wa(e, t) {
 		...r.length ? { sections: r } : {}
 	};
 }
-function Ga(e, t) {
+function qa(e, t) {
 	let n = e.sanity.items.map((e) => ({
 		key: `sanity-${e.resource}`,
-		label: Q(e.amount / (Qi(e.resource)?.factor ?? 1), e.resource, t, "signed", q(e.label, " · ", Z(e.amount, "signed"), " ", e.amountUnit, "/日"), {
+		label: Q(e.amount / (ea(e.resource)?.factor ?? 1), e.resource, t, "signed", q(e.label, " · ", Z(e.amount, "signed"), " ", e.amountUnit, "/日"), {
 			unitSuffix: "/日",
 			resourceFirst: !0
 		}),
@@ -5024,37 +5046,37 @@ function Ga(e, t) {
 		rows: n
 	};
 }
-function Ka(e, t) {
-	let n = Xi(e, t.sanityValues, t.facilityLabel ? { facilityLabel: t.facilityLabel } : {});
+function Ja(e, t) {
+	let n = Qi(e, t.sanityValues, t.facilityLabel ? { facilityLabel: t.facilityLabel } : {});
 	if (n.length) return {
 		key: "daily-output-breakdown",
 		label: "队列计算明细",
 		hint: J("按队列时长折算到每日产出"),
 		cards: n.map((e) => ({
 			key: `daily-output-${e.planIndex}`,
-			title: J(Da(e.plan, e.planIndex)),
-			subtitle: Oa(e.plan.durationHours),
+			title: J(ka(e.plan, e.planIndex)),
+			subtitle: Aa(e.plan.durationHours),
 			badge: J(`${e.products.length} 种产物`),
-			sections: [...e.products.map((e) => Wa(e, t.resourceAmountDisplayMode)), Ga(e, t.resourceAmountDisplayMode)]
+			sections: [...e.products.map((e) => Ka(e, t.resourceAmountDisplayMode)), qa(e, t.resourceAmountDisplayMode)]
 		}))
 	};
 }
-function qa(e, t) {
-	let n = sa(e, t.visibleBasePointTerms);
+function Ya(e, t) {
+	let n = la(e, t.visibleBasePointTerms);
 	if (n.length) return {
 		key: "base-points",
 		label: "基地点数",
 		columns: n.map((e) => ({
 			key: `base-points-${e.planIndex}`,
-			title: J(Da(e.plan, e.planIndex)),
-			subtitle: Oa(e.plan.durationHours),
+			title: J(ka(e.plan, e.planIndex)),
+			subtitle: Aa(e.plan.durationHours),
 			points: e.points.map((e) => ({
 				key: e.term,
-				name: J(t.basePointLabel?.(e.term) ?? da(e.term, {})),
+				name: J(t.basePointLabel?.(e.term) ?? pa(e.term, {})),
 				value: Y(e.value),
 				sources: e.sources.map((n, r) => ({
 					key: `${e.term}-${n.operator}-${n.kind}-${r}`,
-					label: J(t.basePointSource?.(n) ?? ua(n, {})),
+					label: J(t.basePointSource?.(n) ?? fa(n, {})),
 					value: Y(n.value, "signed")
 				}))
 			})),
@@ -5062,18 +5084,18 @@ function qa(e, t) {
 		}))
 	};
 }
-function Ja(e) {
+function Xa(e) {
 	return {
 		key: "skill-details",
 		label: "生效技能明细",
 		rows: [],
 		entries: e.map((e, t) => {
-			let n = Bi(e.stat);
+			let n = Hi(e.stat);
 			return {
 				key: `skill-${e.operator}-${e.skill ?? "skill"}-${e.stat}-${t}`,
 				title: q(e.operator, ...e.skill ? [" · ", e.skill] : []),
-				value: q(`${Ri(e.stat)} `, Z(e.value, "signed"), n),
-				rows: Oi(e).map((e, t) => ({
+				value: q(`${Bi(e.stat)} `, Z(e.value, "signed"), n),
+				rows: Ai(e).map((e, t) => ({
 					key: `calculation-${t}`,
 					...e.label ? { label: J(e.label) } : {},
 					value: J(e.value)
@@ -5082,7 +5104,7 @@ function Ja(e) {
 		})
 	};
 }
-function Ya(e, t) {
+function Za(e, t) {
 	return {
 		key: "moods",
 		label: "干员心情消耗步骤",
@@ -5090,10 +5112,10 @@ function Ya(e, t) {
 		entries: e.map((e) => {
 			let n = e.rateDetails.map((e, t) => ({
 				key: `mood-rate-${e.kind}-${t}`,
-				label: J(Pi(e)),
+				label: J(Ii(e)),
 				value: X(e.value, "signed", "/小时")
 			}));
-			return n.push($("mood-cost-rate", J("消耗速度"), J(Fi(e))), $("mood-calculation", J("计算过程"), q(`${W(e.start)} - ${W(e.costRate)} × ${W(t.durationHours)} = ${W(e.end)}`)), $("mood-end", J("剩余心情"), Y(e.end))), {
+			return n.push($("mood-cost-rate", J("消耗速度"), J(Li(e))), $("mood-calculation", J("计算过程"), q(`${W(e.start)} - ${W(e.costRate)} × ${W(t.durationHours)} = ${W(e.end)}`)), $("mood-end", J("剩余心情"), Y(e.end))), {
 				key: `mood-${e.facilityId}-${e.slotIndex}-${e.operator}`,
 				title: J(e.operator),
 				rows: n
@@ -5101,7 +5123,7 @@ function Ya(e, t) {
 		})
 	};
 }
-function Xa(e, t = !1, n = !1) {
+function Qa(e, t = !1, n = !1) {
 	return `${{
 		shared: "群体恢复",
 		self: n ? "固定恢复" : "自身恢复",
@@ -5110,10 +5132,10 @@ function Xa(e, t = !1, n = !1) {
 		specific: "特定恢复"
 	}[e.distribution]}${e.skill ? ` · ${e.skill}` : ""}`;
 }
-function Za(e) {
+function $a(e) {
 	return e.maxGroup === "dormRec-overall" ? "shared" : e.subjects === "single" ? "single" : e.subjects === "spread" ? "spread" : e.scope === "self" ? "self" : e.scope === "op" || e.op !== void 0 || e.moodBelow !== void 0 || e.scopeGroup !== void 0 ? "specific" : "shared";
 }
-function Qa(e, t, n) {
+function eo(e, t, n) {
 	return {
 		key: "dormitory-recovery",
 		rows: [],
@@ -5124,14 +5146,14 @@ function Qa(e, t, n) {
 					operator: t.operator,
 					...t.skill === void 0 ? {} : { skill: t.skill },
 					value: t.value,
-					distribution: Za(t)
+					distribution: $a(t)
 				};
-				a.push($(`dormitory-${e.facilityId}-room-source-${n}`, J(`${t.operator} · ${Xa(r, !0, e.operators.some((e) => e.operator === t.operator && e.blocksOtherRecovery === !0))}`), X(t.value, "signed", " 心情/小时")));
+				a.push($(`dormitory-${e.facilityId}-room-source-${n}`, J(`${t.operator} · ${Qa(r, !0, e.operators.some((e) => e.operator === t.operator && e.blocksOtherRecovery === !0))}`), X(t.value, "signed", " 心情/小时")));
 			});
 			let o = e.operators.filter((e) => n || !e.automaticRest).map((n) => {
 				let r = [];
 				return n.contributions.forEach((e, t) => {
-					r.push($(`dormitory-operator-source-${t}`, J(`${e.operator} · ${Xa(e, !1, n.blocksOtherRecovery === !0)}`), X(e.value, "signed", " 心情/小时")));
+					r.push($(`dormitory-operator-source-${t}`, J(`${e.operator} · ${Qa(e, !1, n.blocksOtherRecovery === !0)}`), X(e.value, "signed", " 心情/小时")));
 				}), r.push($("dormitory-operator-final-rate", J("实际恢复速度"), X(n.rate, "number", " 心情/小时"))), n.startMood !== void 0 && n.expectedMood !== void 0 && n.recoveredMood !== void 0 && n.endMood !== void 0 && r.push($("dormitory-operator-start-mood", J("队列开始时心情"), Y(n.startMood)), $("dormitory-operator-recovery-amount", J("队列内恢复量"), X(n.recoveredMood, "number", " 心情")), $("dormitory-operator-end-mood", J("队列结束时心情"), q(`${W(n.endMood)}（目标 ${W(n.expectedMood)}，${W(t.durationHours)} 小时）`))), {
 					key: `dormitory-${e.facilityId}-operator-${n.slotIndex}-${n.operator}`,
 					title: J(n.operator),
@@ -5147,11 +5169,11 @@ function Qa(e, t, n) {
 		})
 	};
 }
-function $a(e, t) {
+function to(e, t) {
 	let n = e.production, r = [];
 	if (n) {
-		r.push($("production-product", J("产物"), J(ji(n.product)))), n.cluePreferences?.length && r.push($("production-clue", J("线索倾向"), J(Mi(n.cluePreferences)))), r.push($("production-base-rate", J("基础速率"), Q(n.baseAmountPerHour, n.product, t.resourceAmountDisplayMode, "number", X(n.baseAmountPerHour, "number", "/小时"), { unitSuffix: "/小时" })), $("production-rate", J("实际速率"), Q(n.amountPerHour, n.product, t.resourceAmountDisplayMode, "number", X(n.amountPerHour, "number", "/小时"), { unitSuffix: "/小时" })), $("production-item-rate", J("容量消耗速率"), n.itemRate === void 0 ? J("") : Q(n.itemRate, n.product, t.resourceAmountDisplayMode, "number", q(Z(n.itemRate, "number"), "/小时"), { unitSuffix: "/小时" })));
-		let i = Vi(n, t.simulateOverflow ?? !1);
+		r.push($("production-product", J("产物"), J(Ni(n.product)))), n.cluePreferences?.length && r.push($("production-clue", J("线索倾向"), J(Pi(n.cluePreferences)))), r.push($("production-base-rate", J("基础速率"), Q(n.baseAmountPerHour, n.product, t.resourceAmountDisplayMode, "number", X(n.baseAmountPerHour, "number", "/小时"), { unitSuffix: "/小时" })), $("production-rate", J("实际速率"), Q(n.amountPerHour, n.product, t.resourceAmountDisplayMode, "number", X(n.amountPerHour, "number", "/小时"), { unitSuffix: "/小时" })), $("production-item-rate", J("容量消耗速率"), n.itemRate === void 0 ? J("") : Q(n.itemRate, n.product, t.resourceAmountDisplayMode, "number", q(Z(n.itemRate, "number"), "/小时"), { unitSuffix: "/小时" })));
+		let i = Ui(n, t.simulateOverflow ?? !1);
 		if ((e.facility.type === "trading" || e.facility.type === "manufacture" || e.facility.type === "recycle") && i.length && i.forEach((e, n) => {
 			r.push($(`facility-material-${e.material}-${n}-base`, J("基础材料消耗速率"), Q(e.baseAmount, e.material, t.resourceAmountDisplayMode, "signed", q(G(e.material), " ", Z(e.baseAmount, "signed"), "/小时"), {
 				unitSuffix: "/小时",
@@ -5162,12 +5184,12 @@ function $a(e, t) {
 			})));
 		}), n.conversion) {
 			let e = n.conversion;
-			r.push($("production-conversion", J("单位折算"), J(`${W(e.amountPerUnit)} ${e.label}/${e.sourceUnit}`)), $("production-conversion-cycle", J("基础周期"), J(`${W(e.baseCycleHours)} 小时/${e.sourceUnit}`)), $("production-conversion-rate", J("折算实际速率"), Q(Ni(n, n.amountPerHour), n.product, t.resourceAmountDisplayMode, "number", X(Ni(n, n.amountPerHour), "number", "/小时"), { unitSuffix: "/小时" })));
+			r.push($("production-conversion", J("单位折算"), J(`${W(e.amountPerUnit)} ${e.label}/${e.sourceUnit}`)), $("production-conversion-cycle", J("基础周期"), J(`${W(e.baseCycleHours)} 小时/${e.sourceUnit}`)), $("production-conversion-rate", J("折算实际速率"), Q(Fi(n, n.amountPerHour), n.product, t.resourceAmountDisplayMode, "number", X(Fi(n, n.amountPerHour), "number", "/小时"), { unitSuffix: "/小时" })));
 		}
 		n.orderRule && r.push($("production-order-rule", J("订单规则"), J(n.orderRule)));
 	}
 	let i = e.capacity;
-	i && r.push($("capacity-total", J(i.label), q(Z(i.total, "number"), " ", i.unit, " （基础 ", Z(i.base, "number"), "，技能 ", Z(i.skill, "signed"), "）"))), n?.breachTime !== void 0 && r.push($("production-breach", J("爆仓"), q(`${Ui(n)} · `, Z(n.breachTime, "number"), " 小时")));
+	i && r.push($("capacity-total", J(i.label), q(Z(i.total, "number"), " ", i.unit, " （基础 ", Z(i.base, "number"), "，技能 ", Z(i.skill, "signed"), "）"))), n?.breachTime !== void 0 && r.push($("production-breach", J("爆仓"), q(`${Gi(n)} · `, Z(n.breachTime, "number"), " 小时")));
 	let a = [];
 	return i && i.segments.length > 1 && a.push({
 		key: "capacity-segments",
@@ -5183,15 +5205,15 @@ function $a(e, t) {
 		rows: n.orders.map((e, n) => ({
 			key: `order-${e.name}-${e.time}-${e.quantity}-${n}`,
 			label: q(`${e.name} · `, Z(e.probability * 100, "number"), "%"),
-			value: q(Z(e.quantity), " / ", Z(e.time, "number"), " 小时", ...e.material ? [" · ", ...wa(e.amount ?? 0, e.material, t.resourceAmountDisplayMode) ?? [
+			value: q(Z(e.quantity), " / ", Z(e.time, "number"), " 小时", ...e.material ? [" · ", ...Ea(e.amount ?? 0, e.material, t.resourceAmountDisplayMode) ?? [
 				G(e.material),
 				" × ",
 				Z(e.amount ?? 0)
 			]] : [])
 		}))
-	}), Ea("production-capacity", "产出与容量", r, a);
+	}), Oa("production-capacity", "产出与容量", r, a);
 }
-function eo(e, t) {
+function no(e, t) {
 	let n = e.tradeOrdersByLevel[t] ?? e.tradeOrdersByLevel[1] ?? [], r = 0, i = 0, a = 0;
 	for (let e of n) r += e.probability * e.gold, i += e.probability * e.amount, a += e.probability * e.hours;
 	if (!(a <= 0 || i <= 0)) return {
@@ -5199,10 +5221,10 @@ function eo(e, t) {
 		goldPerHour: i / a
 	};
 }
-function to(e, t) {
+function ro(e, t) {
 	let n = e.production;
 	if (e.facility.type !== "trading" || n?.product !== "龙门币" || n.orderRule === void 0 || n.orderRule === "龙门商法") return [];
-	let r = eo(t, e.facility.level), i = eo(t, 3);
+	let r = no(t, e.facility.level), i = no(t, 3);
 	if (!r || r.lmdPerHour <= 0) return [];
 	let a = [$("equivalent-current-trade-efficiency", J("等效当前站贸易效率"), X(n.amountPerHour / r.lmdPerHour * 100, "number", "%"))];
 	e.facility.level !== 3 && i !== void 0 && i.lmdPerHour > 0 && a.push($("equivalent-level-three-trade-efficiency", J("等效3级站贸易效率"), X(n.amountPerHour / i.lmdPerHour * 100, "number", "%")));
@@ -5211,41 +5233,41 @@ function to(e, t) {
 	let s = r.lmdPerHour / r.goldPerHour, c = o.amount / o.hours, l = n.amountPerHour / s + (n.materialPerHour?.赤金 ?? 0);
 	return c > 0 && l > 1e-6 && a.push($("equivalent-manufacture-efficiency", J("等效制造效率"), X(l / c * 100, "number", "%"))), a;
 }
-function no(e, t, n) {
+function io(e, t, n) {
 	let r = [], i = e.facility;
-	return i ? (i.inherited && r.push(Ea("inherited", "继承说明", [$("inherited-note", J("说明"), q("本队列为跳过队列，已继承 ", fa(i, t.plans).replace(/^继承自 /, ""), " 的干员与练度；心情按当前队列重新计算。"))])), r.push(Ea("efficiency-summary", "效率汇总", [
+	return i ? (i.inherited && r.push(Oa("inherited", "继承说明", [$("inherited-note", J("说明"), q("本队列为跳过队列，已继承 ", ma(i, t.plans).replace(/^继承自 /, ""), " 的干员与练度；心情按当前队列重新计算。"))])), r.push(Oa("efficiency-summary", "效率汇总", [
 		$("facility-base-efficiency", J("设施效率"), X(i.baseEfficiency, "number", "%")),
 		$("facility-mood-efficiency", J("干员心情效率"), X(i.moodEfficiency, "signed", "%")),
 		$("facility-skill-efficiency", J("干员技能效率"), X(i.operatorSkillEfficiency, "signed", "%")),
 		$("facility-efficiency", J("整体效率"), X(i.efficiency, "number", "%")),
-		...to(i, n.ruleset ?? A)
-	])), (i.capacity || i.production) && r.push($a(i, n)), i.details.length && r.push(Ja(i.details)), e.droneAccelerations?.length && r.push(Ea("drone-acceleration", "无人机加速", Ba(e.droneAccelerations, n.resourceAmountDisplayMode))), e.moods.length && r.push(Ya(e.moods, e.plan)), r) : (e.dormitoryRecoveries && r.push(Qa(e.dormitoryRecoveries, e.plan, n.showAutomaticRestOperators ?? !1)), e.moods.length && r.push(Ya(e.moods, e.plan)), r);
+		...ro(i, n.ruleset ?? A)
+	])), (i.capacity || i.production) && r.push(to(i, n)), i.details.length && r.push(Xa(i.details)), e.droneAccelerations?.length && r.push(Oa("drone-acceleration", "无人机加速", Ha(e.droneAccelerations, n.resourceAmountDisplayMode))), e.moods.length && r.push(Za(e.moods, e.plan)), r) : (e.dormitoryRecoveries && r.push(eo(e.dormitoryRecoveries, e.plan, n.showAutomaticRestOperators ?? !1)), e.moods.length && r.push(Za(e.moods, e.plan)), r);
 }
-function ro(e, t, n) {
-	let r = e.facility, i = ka(e, t), a = r && !r.details.length && !e.moods.length && !e.droneAccelerations?.length ? "当前设施没有可展开的技能明细" : void 0;
+function ao(e, t, n) {
+	let r = e.facility, i = ja(e, t), a = r && !r.details.length && !e.moods.length && !e.droneAccelerations?.length ? "当前设施没有可展开的技能明细" : void 0;
 	return {
 		key: `step-${e.planIndex}-${r?.facility.id ?? e.dormitory?.id ?? "control"}`,
 		planIndex: e.planIndex,
 		...r ? { facilityId: r.facility.id } : {},
-		facilityLabel: r ? n.facilityLabel?.(r) ?? la(r, t.document.layout) : e.dormitoryRecoveries ? O.dormitory : e.dormitory ? `${O.dormitory} ${e.dormitory.index + 1}` : O.control,
+		facilityLabel: r ? n.facilityLabel?.(r) ?? da(r, t.document.layout) : e.dormitoryRecoveries ? O.dormitory : e.dormitory ? `${O.dormitory} ${e.dormitory.index + 1}` : O.control,
 		...e.dormitory ? { facilityId: e.dormitory.id } : {},
 		...i ? { inheritedLabel: i } : {},
 		...r ? { efficiency: r.efficiency } : {},
-		sections: no(e, t, n),
+		sections: io(e, t, n),
 		...a === void 0 ? {} : { emptyNote: a }
 	};
 }
-function io(e, t) {
+function oo(e, t) {
 	return {
 		plans: e.plans.map((e, t) => ({
 			planIndex: t,
 			name: e.name,
 			durationHours: e.durationHours
 		})),
-		steps: Gi(e).map((n) => ro(n, e, t))
+		steps: qi(e).map((n) => ao(n, e, t))
 	};
 }
-function ao(e) {
+function so(e) {
 	return e.steps.map((t) => {
 		let n = e.plans[t.planIndex];
 		return {
@@ -5258,7 +5280,7 @@ function ao(e) {
 		};
 	});
 }
-function oo(e) {
+function co(e) {
 	let t = /* @__PURE__ */ new Map();
 	for (let n of e.steps) {
 		let e = n.facilityId ?? "control", r = t.get(e);
@@ -5275,13 +5297,13 @@ function oo(e) {
 				return n === void 0 ? {
 					key: `empty-${t}-${e.planIndex}`,
 					title: J(e.name),
-					subtitle: Oa(e.durationHours),
+					subtitle: Aa(e.durationHours),
 					sections: [],
 					empty: "当前队列无此设施计算数据"
 				} : {
 					key: n.key,
 					title: J(e.name),
-					subtitle: Aa(n, e),
+					subtitle: Ma(n, e),
 					...n.efficiency === void 0 ? {} : { badge: X(n.efficiency, "number", "%") },
 					sections: n.sections,
 					...n.emptyNote === void 0 ? {} : { emptyNote: n.emptyNote }
@@ -5290,23 +5312,23 @@ function oo(e) {
 		};
 	});
 }
-function so(e, t) {
-	let n = Va(e, t.resourceAmountDisplayMode), r = Ka(e, t), i = qa(e, t);
+function lo(e, t) {
+	let n = Ua(e, t.resourceAmountDisplayMode), r = Ja(e, t), i = Ya(e, t);
 	return {
-		dailyOutput: Na(e, t),
-		droneStrategy: Pa(t),
-		droneScenarios: Fa(e, t),
+		dailyOutput: Fa(e, t),
+		droneStrategy: Ia(t),
+		droneScenarios: La(e, t),
 		calculationSteps: {
 			label: "计算步骤",
 			hint: "展开分区查看详细计算过程",
 			...n === void 0 ? {} : { maaDrone: n },
 			...r === void 0 ? {} : { dailyOutput: r },
 			...i === void 0 ? {} : { basePoints: i },
-			facilitySteps: io(e, t)
+			facilitySteps: oo(e, t)
 		}
 	};
 }
-function co(e, t = Ca) {
+function uo(e, t = Ta) {
 	let n = [], r = (e, r, i, a) => {
 		i !== void 0 && n.push({
 			level: e,
@@ -5423,4 +5445,4 @@ function co(e, t = Ca) {
 	return n;
 }
 //#endregion
-export { ct as BASE_POINT_TERM_KEYS, Rt as BATTLE_RECORD_EXPERIENCE, ii as DEFAULT_LMD_DRONE_STRATEGIES, A as DEFAULT_RULESET, Bt as DEFAULT_SANITY_SETTINGS, ri as DRONE_ACCELERATABLE_PRODUCTS, Lt as DRONE_ACCELERATION_MINUTES, ha as EFFICIENCY_NOTICE_DISPLAY_OPTIONS, M as EPSILON, Ue as ORUNDUM_TRADE_ORDER, zt as PURE_GOLD_POINTS, Nt as RECYCLE_OUTPUT_PRODUCT, ve as SchedulePeriodError, He as TRADE_ORDER_LIMIT, Gt as addProductionFlow, kt as aggregateDaily, Mt as aggregateDailyOutputs, At as aggregateDailyProductions, Se as analyzeSchedulePeriods, ra as baseAmountsWithoutMaaDrones, dt as basePointTermOptions, sa as buildBasePointQueueDetails, Ki as buildCalculationStepGroups, Gi as buildCalculationSteps, ta as buildDailyOutputCards, Na as buildDailyOutputDisplay, Xi as buildDailyOutputQueueDetails, Zi as buildDailySanityAmounts, oa as buildDroneScenarioDisplays, Fa as buildDroneScenarioViews, Pa as buildDroneStrategyDisplay, ga as buildEfficiencyNotices, Ge as buildFacilities, ao as buildFacilityStepCards, oo as buildFacilityStepPanes, _a as buildImportedExtraRoomsNotice, ca as buildMaaDroneQueueDetails, so as buildResultDisplay, ma as buildResultPresentation, vi as calculateDroneAcceleration, ni as calculateEfficiency, Kt as calculateSanityResult, Ut as calculateSanityValues, ie as catalogOperator, P as clampMood, u as cloneProgressionEntries, Mi as cluePreferenceText, ft as compareBasePointDetails, pt as compareBasePointSources, ut as compareBasePointTermOptions, at as completeInferredRooms, Ni as convertedProductionAmount, ne as createEfficiencyCatalog, ge as createSpecialOperatorAvatarLabelResolver, Je as dormitoryAtmosphere, rt as dormitoryLevels, Ri as efficiencyStatLabel, Bi as efficiencyStatUnit, zi as efficiencyStatValue, Ze as eliteEfficiency, S as entryHasNode, ee as entryUnlocksFacility, Pt as expectedRecycleOutputPerDraw, qe as facilityBaseEfficiency, We as facilityId, Ui as facilityOverflowLabel, Et as firstItemProgress, b as fixedProgressionNodes, co as flattenResultDisplay, da as formatBasePointLabel, ua as formatBasePointSource, Ca as formatDisplayNumber, K as formatDisplayValue, Hi as formatDurationHours, Ti as formatEfficiencyNumber, la as formatFacilityResultLabel, fa as formatInheritedSourceLabel, W as formatNumber, ki as formatProduction, E as groupIncludesOperator, ae as groupMembers, wt as hasFlowGoldDisplayOperator, oe as hasGroupMember, _ as highestEliteLevel, st as importPowerSummary, it as inferScheduleLayout, me as isKnownSpecialOperator, le as isPercentageOperator, pe as isSpecialOperator, fe as isTermOperator, j as manufactureRule, Ci as mapSpecialOperators, g as maximumProgressionForFacility, Ye as meetingAtmosphereBonus, Ke as meetingBaseEfficiency, h as minimumProgressionForNodes, Pi as moodRateDetailLabel, Fi as moodRateFormula, Wi as moodSnapshotsForFacility, y as nodesForOperator, Di as operatorCalculationLines, Oi as operatorCalculationRows, ci as parseLmdDroneStrategy, l as parseOperatorProgressionImport, Si as percentageMappingFor, ce as percentageOperatorValue, wi as planDurationHoursValue, ji as productionLabel, Vi as productionMaterialsForDisplay, c as progressionEntryFromUnknown, d as progressionNodes, x as progressionNodesForFacility, Xe as rarityEfficiency, It as recycleOutputItemSanity, Ft as recycleOutputRates, ot as resizeImportedRooms, v as resolveOperatorProgression, G as resourceLabel, pa as resultPresentationSourceFacility, F as roomAssignments, qt as sanityItemDefinitions, ye as schedulePeriodForRange, D as schedulePeriodMinute, Ei as signedNumber, he as specialOperatorAvatarLabel, _e as specialOperatorTermMembers, Tt as stateOf, ue as termKeysForSpecialOperator };
+export { ct as BASE_POINT_TERM_KEYS, Bt as BATTLE_RECORD_EXPERIENCE, oi as DEFAULT_LMD_DRONE_STRATEGIES, A as DEFAULT_RULESET, Ht as DEFAULT_SANITY_SETTINGS, ai as DRONE_ACCELERATABLE_PRODUCTS, zt as DRONE_ACCELERATION_MINUTES, _a as EFFICIENCY_NOTICE_DISPLAY_OPTIONS, M as EPSILON, Ue as ORUNDUM_TRADE_ORDER, Vt as PURE_GOLD_POINTS, Nt as RECYCLE_OUTPUT_PRODUCT, ve as SchedulePeriodError, He as TRADE_ORDER_LIMIT, qt as addProductionFlow, kt as aggregateDaily, Mt as aggregateDailyOutputs, At as aggregateDailyProductions, Se as analyzeSchedulePeriods, aa as baseAmountsWithoutMaaDrones, dt as basePointTermOptions, la as buildBasePointQueueDetails, Ji as buildCalculationStepGroups, qi as buildCalculationSteps, ra as buildDailyOutputCards, Fa as buildDailyOutputDisplay, Qi as buildDailyOutputQueueDetails, $i as buildDailySanityAmounts, ca as buildDroneScenarioDisplays, La as buildDroneScenarioViews, Ia as buildDroneStrategyDisplay, va as buildEfficiencyNotices, Ge as buildFacilities, so as buildFacilityStepCards, co as buildFacilityStepPanes, ya as buildImportedExtraRoomsNotice, ua as buildMaaDroneQueueDetails, lo as buildResultDisplay, ga as buildResultPresentation, bi as calculateDroneAcceleration, ii as calculateEfficiency, Jt as calculateSanityResult, Gt as calculateSanityValues, ie as catalogOperator, P as clampMood, u as cloneProgressionEntries, Pi as cluePreferenceText, ft as compareBasePointDetails, pt as compareBasePointSources, ut as compareBasePointTermOptions, at as completeInferredRooms, Fi as convertedProductionAmount, ne as createEfficiencyCatalog, ge as createSpecialOperatorAvatarLabelResolver, Je as dormitoryAtmosphere, rt as dormitoryLevels, Bi as efficiencyStatLabel, Hi as efficiencyStatUnit, Vi as efficiencyStatValue, Ze as eliteEfficiency, S as entryHasNode, ee as entryUnlocksFacility, It as expectedRecycleOutputPerDraw, qe as facilityBaseEfficiency, We as facilityId, Gi as facilityOverflowLabel, Et as firstItemProgress, b as fixedProgressionNodes, uo as flattenResultDisplay, pa as formatBasePointLabel, fa as formatBasePointSource, Ta as formatDisplayNumber, K as formatDisplayValue, Wi as formatDurationHours, Di as formatEfficiencyNumber, da as formatFacilityResultLabel, ma as formatInheritedSourceLabel, W as formatNumber, ji as formatProduction, E as groupIncludesOperator, ae as groupMembers, wt as hasFlowGoldDisplayOperator, oe as hasGroupMember, _ as highestEliteLevel, st as importPowerSummary, it as inferScheduleLayout, me as isKnownSpecialOperator, le as isPercentageOperator, pe as isSpecialOperator, fe as isTermOperator, j as manufactureRule, Ti as mapSpecialOperators, g as maximumProgressionForFacility, Ye as meetingAtmosphereBonus, Ke as meetingBaseEfficiency, h as minimumProgressionForNodes, Ii as moodRateDetailLabel, Li as moodRateFormula, Ki as moodSnapshotsForFacility, y as nodesForOperator, ki as operatorCalculationLines, Ai as operatorCalculationRows, ui as parseLmdDroneStrategy, l as parseOperatorProgressionImport, wi as percentageMappingFor, ce as percentageOperatorValue, Ei as planDurationHoursValue, Ni as productionLabel, Ui as productionMaterialsForDisplay, c as progressionEntryFromUnknown, d as progressionNodes, x as progressionNodesForFacility, Xe as rarityEfficiency, Rt as recycleOutputItemSanity, Lt as recycleOutputRates, ot as resizeImportedRooms, v as resolveOperatorProgression, G as resourceLabel, ha as resultPresentationSourceFacility, F as roomAssignments, Yt as sanityItemDefinitions, ye as schedulePeriodForRange, D as schedulePeriodMinute, Oi as signedNumber, he as specialOperatorAvatarLabel, _e as specialOperatorTermMembers, Tt as stateOf, ue as termKeysForSpecialOperator };
