@@ -1,6 +1,6 @@
 import {onBeforeUnmount, ref} from "vue";
 import {createMessage} from "/src/utils/message.js";
-import {sendEmailCode} from "/src/api/user-center/auth.js";
+import {sendEmailCode, sendResetCode} from "/src/api/user-center/auth.js";
 
 const VERIFICATION_CODE_COUNTDOWN = 60;
 
@@ -30,11 +30,11 @@ function useVerificationCode() {
     }, 1000);
   }
 
-  async function sendVerificationCode(email, mailUsage) {
-    const normalizedEmail = String(email ?? '').trim();
+  async function sendVerificationCode(account, mailUsage) {
+    const target = String(account ?? '').trim();
 
-    if (!normalizedEmail) {
-      createMessage({type: 'warn', text: '请先输入邮箱'});
+    if (!target) {
+      createMessage({type: 'warn', text: mailUsage === 'reset' ? '请先输入用户名或邮箱' : '请先输入邮箱'});
       return false;
     }
 
@@ -44,14 +44,17 @@ function useVerificationCode() {
 
     isSendingCode.value = true;
     try {
-      // 验证码由 TCL 直接下发（邮箱验证码注册/登录）
-      await sendEmailCode(normalizedEmail, mailUsage);
-      createMessage({type: 'success', text: '验证码发送成功'});
+      if (mailUsage === 'reset') {
+        await sendResetCode(target);
+        createMessage({type: 'success', text: '验证码已发送至账号绑定的邮箱'});
+      } else {
+        await sendEmailCode(target, mailUsage);
+        createMessage({type: 'success', text: '验证码发送成功'});
+      }
       startCountdown();
       return true;
-    } catch (error) {
+    } catch {
       // 错误提示已由 TCL 拦截器（tclClient.js）统一弹出，这里仅返回失败状态
-      console.error('验证码发送失败', error);
       return false;
     } finally {
       isSendingCode.value = false;

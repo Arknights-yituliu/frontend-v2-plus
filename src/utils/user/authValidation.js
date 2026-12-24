@@ -1,4 +1,4 @@
-const chineseEnglishNumberRegex = /^[\u4e00-\u9fa5A-Za-z0-9]+$/;
+const loginNameRegex = /^[\u4e00-\u9fa5A-Za-z0-9_]+$/;
 const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const verificationCodeRegex = /^\d{6}$/;
 // 密码正则（登录与注册共用）：6-32 位，仅允许字母、数字、@、下划线
@@ -7,10 +7,10 @@ const passwordRegex = /^[A-Za-z0-9@_]{6,32}$/;
 const requiredRule = value => String(value ?? '').trim().length > 0 || '不能为空';
 const requiredRules = [requiredRule];
 
-// 账号规则：登录/注册账号既可以是邮箱，也可以是用户名（汉字、数字、英文）
+// 登录和找回密码均支持邮箱、含下划线的用户名及旧版中文用户名。
 const accountRules = [
   requiredRule,
-  value => emailRegex.test(String(value).trim()) || chineseEnglishNumberRegex.test(String(value)) || '账号仅可为邮箱或汉字、数字、英文'
+  value => emailRegex.test(String(value).trim()) || loginNameRegex.test(String(value)) || '请输入邮箱或由汉字、数字、英文、下划线组成的用户名'
 ];
 
 // 邮箱规则：邮箱验证码登录/注册

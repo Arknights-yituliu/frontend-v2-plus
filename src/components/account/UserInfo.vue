@@ -6,6 +6,7 @@ import "/src/assets/css/account/home.scss";
 import {userInfo} from '/src/api/user-center/userSession.js'
 import { getOperatorAvatarUrl, getOperatorAvatarStyle } from "/src/utils/arknightsResource.js";
 import LogoutConfirmDialog from "/src/components/account/LogoutConfirmDialog.vue";
+import ResetPasswordDialog from "/src/components/account/ResetPasswordDialog.vue";
 import DeleteAccountDialog from "/src/components/account/DeleteAccountDialog.vue";
 import {operatorTableV2} from '/src/utils/gameData.js'
 const nicknameRules = [
@@ -40,9 +41,6 @@ async function getUserInfoByToken() {
 
 let formData = ref({
   userName: '',
-  newPassWord: "",
-  confirmPassWord: '',
-  oldPassWord: "",
 })
 
 let displayOrUpdateInfo = ref("online")
@@ -50,6 +48,7 @@ let displayOrUpdateInfo = ref("online")
 //选中的头像id
 let selectedAvatar = ref('')
 const logoutDialog = ref(false)
+const resetPasswordDialog = ref(false)
 const deleteAccountDialog = ref(false)
 
 //选择头像
@@ -147,11 +146,14 @@ onMounted(() => {
                    @click="displayOrUpdateInfo = 'userName'"></v-btn>
           </div>
         </v-list-item>
+        <v-list-item>
+          <div class="flex align-center user-card-bar justify-between">
+            <v-list-item-title>登录密码</v-list-item-title>
+            <v-btn color="primary" variant="text" text="重置密码"
+                   @click="resetPasswordDialog = true"></v-btn>
+          </div>
+        </v-list-item>
       </v-list>
-
-      <div class="flex justify-center">
-
-      </div>
 
       <div class="flex justify-center">
         <v-btn
@@ -218,6 +220,7 @@ onMounted(() => {
 
  </v-card-text>
     <LogoutConfirmDialog v-model="logoutDialog"></LogoutConfirmDialog>
+    <ResetPasswordDialog v-model="resetPasswordDialog" signed-in :initial-account="userInfo.userName" />
     <DeleteAccountDialog v-model="deleteAccountDialog"></DeleteAccountDialog>
   </v-card>
 </template>

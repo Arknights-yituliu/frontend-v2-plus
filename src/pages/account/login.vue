@@ -10,6 +10,7 @@ import {
   validateAuthSubmission
 } from "/src/utils/user/authValidation.js";
 import {useVerificationCode} from "/src/api/user-center/verificationCode.js";
+import ResetPasswordDialog from "/src/components/account/ResetPasswordDialog.vue";
 import UserApiV2 from '/src/api/backend/UserApiV2.js'
 import {directLogin} from '/src/api/user-center/auth.js'
 import {saveTclTokenFromSession} from '/src/utils/user/tclToken.js'
@@ -27,6 +28,7 @@ const props = defineProps({
 
 const emit = defineEmits(['success', 'navigate'])
 const isSubmitting = ref(false);
+const resetPasswordDialog = ref(false);
 
 let inputContent = ref({
   userName: '',          // 账号密码登录的账号（用户名或邮箱）
@@ -47,6 +49,13 @@ const {
  */
 function handleSendVerificationCode() {
   return sendCode(inputContent.value.email, 'login');
+}
+
+function handlePasswordReset(account) {
+  inputContent.value.accountType = 'password';
+  inputContent.value.userName = account;
+  inputContent.value.password = '';
+  inputContent.value.verificationCode = '';
 }
 
 function toRegister(){
@@ -262,6 +271,10 @@ const route = useRoute()
           <button class="auth-link-button auth-register-link" type="button" @click="toRegister()">
             注册账号
           </button>
+          <button class="auth-link-button ml-3" type="button"
+                  :disabled="isSubmitting" @click="resetPasswordDialog = true">
+            忘记密码？
+          </button>
         </div>
 
         <section class="auth-notice">
@@ -272,6 +285,11 @@ const route = useRoute()
         </section>
       </div>
     </v-card>
+    <ResetPasswordDialog
+        v-model="resetPasswordDialog"
+        :initial-account="inputContent.accountType === 'email' ? inputContent.email : inputContent.userName"
+        @success="handlePasswordReset"
+    />
   </div>
 
 

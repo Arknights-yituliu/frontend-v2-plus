@@ -3,7 +3,7 @@ import {clearTclToken, ensureTclToken} from "/src/utils/user/tclToken.js";
 import {getOauthUserInfo} from "/src/api/user-center/userInfo.js";
 
 // 未登录 / 获取失败时的默认用户信息（昵称、用户 id、用户状态）
-const DEFAULT_USER_INFO = {uid: 0, nickname: "未登录", avatar: '', status: -100, token: void 0};
+const DEFAULT_USER_INFO = {uid: 0, userName: '', nickname: "未登录", avatar: '', status: -100, token: void 0};
 
 let userInfo = ref({...DEFAULT_USER_INFO});
 
@@ -30,6 +30,7 @@ async function getUserInfo() {
         const data = await getOauthUserInfo();
         const info = {
             uid: data?.uid ?? 0,
+            userName: data?.userName || '',
             nickname: data?.nickname || data?.userName || '',
             avatar: data?.avatar || '',
             status: 1,
@@ -52,6 +53,7 @@ function clearUserSession() {
     localStorage.removeItem("USER_TOKEN");
     localStorage.removeItem("UID");
     clearTclToken();
+    userInfo.value = {...DEFAULT_USER_INFO};
 }
 
 

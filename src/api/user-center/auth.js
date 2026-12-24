@@ -73,8 +73,19 @@ async function sendEmailCode(email, usage) {
   return tclService.post("/auth/send-code", {email, usage});
 }
 
+// 由 TCL 按用户名或邮箱查找绑定邮箱，重置凭据仅提交给 TCL。
+function sendResetCode(account) {
+  return tclService.post("/auth/reset-code", {account});
+}
+
+function resetPassword(account, code, newPassword) {
+  return tclService.post("/auth/reset-password", {account, code, newPassword});
+}
+
 export {
   directLogin,
   directRegister,
   sendEmailCode,
+  sendResetCode,
+  resetPassword,
 };
