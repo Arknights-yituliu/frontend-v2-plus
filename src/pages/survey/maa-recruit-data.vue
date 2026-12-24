@@ -6,7 +6,7 @@
           <div id="poster_title_main">公开招募大数据</div>
           <div id="poster_title_sub">
             Recruit Big Data
-            <a style="font-size: 15px">更新时间：{{ updateTime }}</a>
+            <span id="poster_update_time" style="font-size: 15px">更新时间：{{ updateTime }}</span>
           </div>
         </div>
 
