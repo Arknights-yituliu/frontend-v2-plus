@@ -93,8 +93,11 @@ async function getAccountOverviewData(akUid, nickName, channelName, cred, token)
     const operatorDataList = warehouseInfo.operatorDataList || []
 
     // 构建干员信息映射，添加当前使用的时装信息
+    const favorById = new Map(playerInfo.chars.filter(char => Number.isFinite(char?.favorPercent))
+        .map(char => [char.charId, char.favorPercent]))
     const charInfoMap = playerInfo.charInfoMap || {}
     for (const operator of operatorDataList) {
+        operator.favorPercent = favorById.get(operator.charId)
         const charInfo = charInfoMap[operator.charId]
         if (charInfo) {
             operator.skinId = charInfo.skinId || null

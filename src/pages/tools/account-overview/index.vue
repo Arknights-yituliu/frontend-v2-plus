@@ -160,14 +160,8 @@ async function getPlayerData(binding) {
       sklandToken.value
     )
     
-    // 同时获取原始仓库数据用于干员练度调查上传
-    const warehouseData = await SklandAPI.getWarehouseInfo(uid, sklandCred.value, sklandToken.value)
-    warehouseData.channelName = channelName
-    warehouseData.channelMasterId = channelMasterId
-    warehouseData.nickName = nickName
-    // 时装只存在于 player/info，随干员数据一起全量上报
-    warehouseData.skins = data.skins
-    rawWarehouseData.value = warehouseData
+    // 复用同一份账号快照，上传时只提取练度、信赖、物品和时装。
+    rawWarehouseData.value = { ...data, channelMasterId }
     
     // 添加干员详细信息
     for (const operator of data.operatorDataList) {

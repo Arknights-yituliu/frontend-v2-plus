@@ -72,6 +72,7 @@ function buildTclOperatorSavePayload(warehouseData) {
       level: operator.level,
       evolvePhase: operator.elite,
       mainSkillLevel: operator.mainSkill,
+      favorPercent: operator.favorPercent,
       skill1: operator.skill1,
       skill2: operator.skill2,
       skill3: operator.skill3,
@@ -112,6 +113,7 @@ function mapTclOperatorItem(item, own) {
     elite: item.evolvePhase,
     potential: item.potentialRank,
     mainSkill: item.mainSkillLevel,
+    favorPercent: item.favorPercent,
     skill1: item.skill1,
     skill2: item.skill2,
     skill3: item.skill3,
@@ -139,7 +141,7 @@ function toOperatorDataList(items) {
 /**
  * 将前端干员记录转换为个人存档上传请求体
  *
- * <p>数值字段统一兜底为 0：接口对缺省 / null / 空字符串按 0 落库，不表示沿用旧值。</p>
+ * <p>信赖缺失时省略，其他练度字段默认 0。</p>
  *
  * @param {Array<Object>} operators 前端干员记录（含 own 与各练度字段）
  * @param {string} subaccountUid 目标个人存档的完整 UID
@@ -157,6 +159,7 @@ function buildCustomOperatorSavePayload(operators, subaccountUid, source = "cust
       level: operator.level ?? 0,
       evolvePhase: operator.elite ?? 0,
       mainSkillLevel: operator.mainSkill ?? 0,
+      favorPercent: operator.favorPercent,
       skill1: operator.skill1 ?? 0,
       skill2: operator.skill2 ?? 0,
       skill3: operator.skill3 ?? 0,

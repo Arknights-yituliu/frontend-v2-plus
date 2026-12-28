@@ -10,7 +10,7 @@ import axios from "axios";
 const SKLAND_DOMAIN = "https://zonai.skland.com";
 const PLAYER_BINDING_URL = '/api/v1/game/player/binding'
 const CULTIVATE_PLAYER_API = '/api/v1/game/cultivate/player'
-// 玩家完整信息接口：时装（data.skins）只在这个接口里返回，cultivate/player 没有
+// 「我的干员」从玩家信息读取练度、信赖和时装
 const PLAYER_INFO_API = '/api/v1/game/player/info'
 
 
@@ -143,41 +143,62 @@ function getCredAndSecret(text) {
 
 
 
-export async function getWarehouseInfo(akUid, cred, token) {
-
+async function getSklandData(path, akUid, cred, token) {
     const params = `uid=${akUid}`
-    const headers = getHeaders(CULTIVATE_PLAYER_API, params, cred, token)
-    const url = `${SKLAND_DOMAIN}${CULTIVATE_PLAYER_API}?${params}`
-    let data = {}
-    await axios.get(url,
-        {
-            headers: headers
-        }
-    ).then(response => {
-        response = response.data
+    const headers = getHeaders(path, params, cred, token)
+    const {data: result} = await axios.get(`${SKLAND_DOMAIN}${path}?${params}`, {headers})
+    if (result.code !== 0 || !result.data) {
+        throw new Error(result.message || result.msg || '读取森空岛数据失败')
+    }
+    return result.data
+}
 
-        if (response.code === 0) {
-            const items = response.data.items
-            const chars = response.data.characters
+// 隐藏的账号一图流仍按计算器格式读取干员。
+export async function getWarehouseInfo(akUid, cred, token) {
+    const warehouse = await getSklandData(CULTIVATE_PLAYER_API, akUid, cred, token)
+    return {
+        uid: akUid,
+        operatorDataList: formattingOperatorData(warehouse.characters),
+        itemList: formatItems(warehouse.items),
+    }
+}
 
-            const operatorDataList = formattingOperatorData(chars);
+function formatItems(items) {
+    return items.map(item => ({itemId: item.id, quantity: item.count}))
+}
 
-            let itemList = []
-            for (const item of items) {
-                itemList.push({itemId: item.id, quantity: item.count})
-            }
+// 「我的干员」只从计算器读取物品，干员和时装共用一次 player/info 请求。
+async function getOperatorSyncData(binding, cred, token) {
+    const {uid, nickName, channelName, channelMasterId} = binding
+    const [player, warehouse] = await Promise.all([
+        getSklandData(PLAYER_INFO_API, uid, cred, token),
+        getSklandData(CULTIVATE_PLAYER_API, uid, cred, token),
+    ])
+    if (!Array.isArray(player.chars) || !player.chars.length ||
+        !player.chars.every(char => char?.charId && Number.isFinite(char.favorPercent))) {
+        throw new Error('未获取到完整的森空岛干员或信赖数据')
+    }
 
-            data = {
-                uid: akUid,
-                itemList: itemList,
-                operatorDataList: operatorDataList,
-            }
+    // 转为原有练度字段，沿用潜能、星级和模组类型的映射规则。
+    const characters = player.chars.map(char => ({
+        id: char.charId,
+        level: char.level,
+        evolvePhase: char.evolvePhase,
+        potentialRank: char.potentialRank,
+        mainSkillLevel: char.mainSkillLvl,
+        favorPercent: char.favorPercent,
+        skills: char.skills?.map(skill => ({level: skill.specializeLevel})),
+        // 初始模组和未解锁模组也会返回 level 1，只有已解锁的非初始模组计入练度。
+        equips: char.equip?.filter(equip => !equip.id.startsWith('uniequip_001_') && equip.locked === false)
+            .map(equip => ({...equip, typeName2: player.equipmentInfoMap?.[equip.id]?.typeName2})),
+    }))
 
-        }
-    })
-
-
-    return data
+    return {
+        uid, nickName, channelName, channelMasterId,
+        operatorDataList: formattingOperatorData(characters),
+        skins: normalizeSklandSkins(player.skins),
+        itemList: formatItems(warehouse.items),
+    }
 }
 
 
@@ -211,47 +232,6 @@ export function normalizeSklandSkins(rawSkins) {
 }
 
 
-/**
- * 读取账号已拥有的全部时装（森空岛 player/info 的 data.skins）
- *
- * <p>player/info 一次返回全量时装集合，因此结果可直接作为「全量对齐」上报的数据源。
- * 失败时返回 null：调用方应跳过 skins 字段（等价于不上报时装），而不是提交空集合。</p>
- *
- * @param {string} akUid 游戏账号 UID
- * @param {string} cred 森空岛 cred
- * @param {string} token 森空岛 token，仅用于计算 sign
- * @returns {Promise<Array<{skinId: string, gainTs: number}>|null>} 时装条目；请求失败为 null
- */
-export async function getPlayerSkins(akUid, cred, token) {
-
-    const params = `uid=${akUid}`
-    const headers = getHeaders(PLAYER_INFO_API, params, cred, token)
-    const url = `${SKLAND_DOMAIN}${PLAYER_INFO_API}?${params}`
-
-    let skins = null
-
-    await axios.get(url,
-        {
-            headers: headers
-        }
-    ).then(response => {
-        const result = response.data
-
-        if (result.code === 0) {
-            skins = normalizeSklandSkins(result.data?.skins)
-        } else {
-            // 森空岛业务码在 code 字段，HTTP 状态始终 200；文案字段前后不一致，message / msg 都读
-            createMessage({type: 'warn', text: '森空岛：' + (result.message ?? result.msg ?? '读取时装数据失败')})
-        }
-    }).catch(error => {
-        console.log(error)
-        createMessage({type: 'warn', text: '森空岛：' + (error.response?.data?.message || error.message)})
-    })
-
-    return skins
-}
-
-
 function formattingOperatorData(characterList) {
 
     let operatorList = []
@@ -276,6 +256,7 @@ function formattingOperatorData(characterList) {
             elite: evolvePhase,
             potential: potential,
             mainSkill: mainSkillLevel,
+            favorPercent: character.favorPercent,
             rarity: rarity,
             skill1: 0,
             skill2: 0,
@@ -297,7 +278,8 @@ function formattingOperatorData(characterList) {
 
         if (equips) {
             for (const equip of equips) {
-                const equipType = equipDict.get(equip.id)
+                const equipType = equipDict.get(equip.id) ?? equip.typeName2
+                if (!['X', 'Y', 'D', 'A', 'B'].includes(equipType)) continue
                 operator[`mod${equipType}`] = equip.level
             }
         }
@@ -345,7 +327,6 @@ export default {
     getPlayBindingV2,
 
     getWarehouseInfo,
-
-    getPlayerSkins,
+    getOperatorSyncData,
     normalizeSklandSkins
 }

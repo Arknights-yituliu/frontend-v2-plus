@@ -471,8 +471,6 @@ function startSklandQrPolling() {
  * @param {Object} binding 森空岛绑定账号信息（uid/nickName/channelName 等）
  */
 async function getPlayerDataAndSync(binding) {
-  const { uid, nickName, channelName, channelMasterId } = binding
-
   if (!ensureSklandSyncLogin()) {
     return
   }
@@ -481,25 +479,10 @@ async function getPlayerDataAndSync(binding) {
   createMessage({ type: 'info', text: '正在同步干员数据，请稍候...' })
   
   try {
-    // 拉取账号仓库（含干员）数据，并补上昵称 / 区服等账号标识
-    // 时装只在 player/info 里，与仓库并行获取；获取失败时跳过 skins 字段，不影响干员上报
-    const [warehouseData, skins] = await Promise.all([
-      SklandAPI.getWarehouseInfo(uid, sklandCred.value, sklandToken.value),
-      SklandAPI.getPlayerSkins(uid, sklandCred.value, sklandToken.value),
-    ])
-    warehouseData.channelName = channelName
-    warehouseData.channelMasterId = channelMasterId
-    warehouseData.nickName = nickName
-    // 全量对齐语义：player/info 返回的就是完整时装集合，直接整份上报
-    if (skins && skins.length > 0) {
-      warehouseData.skins = skins
-    }
+    const warehouseData = await SklandAPI.getOperatorSyncData(binding, sklandCred.value, sklandToken.value)
     // 缓存本次导入的账号快照，供账号总览等页面复用
     sessionStorage.setItem(SKLAND_ACCOUNT_SESSION_STORAGE_KEY, JSON.stringify({
       ...warehouseData,
-      nickName,
-      channelName,
-      channelMasterId,
       importedAt: new Date().toISOString(),
     }))
 
@@ -655,6 +638,7 @@ function createOperatorList(list = []) {
     formatData.level = item.level
     formatData.potential = item.potential
     formatData.mainSkill = item.mainSkill
+    formatData.favorPercent = item.favorPercent
     formatData.skill1 = item.skill1
     formatData.skill2 = item.skill2
     formatData.skill3 = item.skill3
