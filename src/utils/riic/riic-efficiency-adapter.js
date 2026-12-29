@@ -4,14 +4,20 @@ import {
   buildResultDisplay as buildPackageResultDisplay,
   calculateDroneAcceleration,
   calculateEfficiency,
+  completeInferredRooms,
   createEfficiencyCatalog,
   DEFAULT_LMD_DRONE_STRATEGIES,
   facilityId,
   formatBasePointSource as formatPackageBasePointSource,
   RECYCLE_OUTPUT_PRODUCT,
+  resizeImportedRooms,
 } from "/src/vendor/riic-efficiency/dist/index.js";
 import ITEM_INFO from "/src/static/json/material/item_info.json";
 import RECYCLE_RULES_DATA from "/src/static/json/tools/riic-recycle-rules.json";
+import {
+  normalizeRiicOperatorId,
+  normalizeRiicOperatorName,
+} from "/src/utils/riicOperatorIdentity.js";
 
 export {
   buildDailyOutputDisplay,
@@ -26,7 +32,6 @@ export {
   formatEfficiencyNumber,
   formatNumber,
   formatProduction,
-  inferScheduleLayout,
   resourceLabel,
   signedNumber,
 } from "/src/vendor/riic-efficiency/dist/index.js";
@@ -251,55 +256,44 @@ function normalizeProduct(product) {
   return PRODUCT_ALIASES[value] || value;
 }
 
-function createOperatorStateByName(operatorProfiles, operatorTable) {
+function createOperatorStatesById(operatorProfiles) {
   const states = new Map();
   for (const profile of operatorProfiles || []) {
-    const charId = String(profile?.charId || "").trim();
-    const name = String(operatorTable?.[charId]?.name || "").trim();
-    if (!name) {
-      continue;
+    if (profile?.own === false || profile?.owned === false) continue;
+    const charId = normalizeRiicOperatorId(profile?.charId);
+    if (!charId) continue;
+    const elite = Number(profile.elite ?? -1);
+    const level = Number(profile.level);
+    const state = {
+      ...(Number.isInteger(elite) && elite >= 0 ? { elite } : {}),
+      ...(Number.isInteger(level) && level >= 1 ? { level } : {}),
+    };
+    // 练度来源可能分列阿米娅各形态，基建只使用已持有形态中的最高练度。
+    const current = states.get(charId);
+    if (
+      !current ||
+      (state.elite ?? -1) > (current.elite ?? -1) ||
+      (state.elite === current.elite && (state.level ?? 0) > (current.level ?? 0))
+    ) {
+      states.set(charId, state);
     }
-    states.set(name, {
-      ...(profile?.elite !== null &&
-      profile?.elite !== undefined &&
-      Number.isInteger(Number(profile.elite)) &&
-      Number(profile.elite) >= 0
-        ? { elite: Number(profile.elite) }
-        : {}),
-      ...(profile?.level !== null &&
-      profile?.level !== undefined &&
-      Number.isInteger(Number(profile.level)) &&
-      Number(profile.level) >= 1
-        ? { level: Number(profile.level) }
-        : {}),
-    });
   }
   return states;
 }
 
-function createProgressionProfile(operatorProfiles) {
+function createOperatorStateByName(statesById, operatorTable) {
+  const states = new Map();
+  for (const [charId, state] of statesById) {
+    const name = String(operatorTable?.[charId]?.name || "").trim();
+    if (name) states.set(name, state);
+  }
+  return states;
+}
+
+function createProgressionProfile(statesById) {
   const entries = Object.fromEntries(
-    (operatorProfiles || [])
-      .map((profile) => {
-        const charId = String(profile?.charId || "").trim();
-        const elite = Number(profile?.elite);
-        const level = Number(profile?.level);
-        if (!charId) {
-          return null;
-        }
-
-        return [
-          charId,
-          {
-            ...(Number.isInteger(elite) && elite >= 0 ? { elite } : {}),
-            ...(Number.isInteger(level) && level >= 1 ? { level } : {}),
-            owned: true,
-          },
-        ];
-      })
-      .filter(Boolean),
+    Array.from(statesById, ([id, state]) => [id, { ...state, owned: true }]),
   );
-
   return { entries };
 }
 
@@ -313,7 +307,7 @@ function cloneRoomAssignment(
     return room;
   }
   const type = normalizeRoomType(roomType);
-  const operators =
+  const sourceOperators =
     type === "training" &&
     (Object.hasOwn(room, "operatorsA") || Object.hasOwn(room, "operatorsB"))
       ? [
@@ -328,21 +322,29 @@ function cloneRoomAssignment(
         ? room.operators.filter(Boolean)
         : [];
   const importedStates = room.operatorStates || {};
+  const operators = sourceOperators.map(normalizeRiicOperatorName);
   const states = Object.fromEntries(
-    operators.map((name) => [
+    operators.map((name, index) => [
       name,
       {
-        ...(importedStates[name] || {}),
+        ...(importedStates[sourceOperators[index]] || importedStates[name] || {}),
         ...(operatorStates.get(name) || {}),
       },
     ]),
   );
   const product = normalizeProduct(room.product);
+  const sourceMaterial = product === "源石碎片"
+    ? String(room.sourceMaterial ?? "").trim()
+    : "";
   return {
     ...room,
     ...(product ? { product } : {}),
     ...(type === "manufacture" && product === "源石碎片"
-      ? { sourceMaterial: craftMaterial }
+      ? {
+          sourceMaterial: ["装置", "固源岩"].includes(sourceMaterial)
+            ? sourceMaterial
+            : craftMaterial,
+        }
       : {}),
     ...(operators.length ? { operators } : {}),
     operatorStates: states,
@@ -365,6 +367,7 @@ function createLayout(rooms) {
 export function buildRiicEfficiencySchedule(
   sourceSchedule,
   {
+    maaLayout,
     operatorProfiles = [],
     operatorTable = {},
     orundumCraftMaterial = "orirock",
@@ -375,11 +378,16 @@ export function buildRiicEfficiencySchedule(
   const sourcePlans = Array.isArray(sourceSchedule?.plans)
     ? sourceSchedule.plans
     : [];
+  // MAA 可把多座发电站写在同一间房内，先拆分再按当前布局裁剪计算副本。
+  const calculationPlans = maaLayout
+    ? resizeImportedRooms(completeInferredRooms(sourcePlans, maaLayout), maaLayout)
+    : sourcePlans;
+  const statesById = createOperatorStatesById(operatorProfiles);
   const operatorStates = treatSkillsAsUnlocked
     ? new Map()
-    : createOperatorStateByName(operatorProfiles, operatorTable);
+    : createOperatorStateByName(statesById, operatorTable);
   const craftMaterial = orundumCraftMaterial === "device" ? "装置" : "固源岩";
-  const plans = sourcePlans.map((sourcePlan) => {
+  const plans = calculationPlans.map((sourcePlan) => {
     const rooms = Object.fromEntries(
       Object.entries(sourcePlan?.rooms || {}).map(([roomType, assignments]) => [
         normalizeRoomType(roomType),
@@ -402,7 +410,7 @@ export function buildRiicEfficiencySchedule(
         }
       : undefined;
     const fiammettaTarget = sourcePlan?.Fiammetta?.enable
-      ? String(sourcePlan.Fiammetta.target || "").trim()
+      ? normalizeRiicOperatorName(sourcePlan.Fiammetta.target)
       : "";
     return {
       ...sourcePlan,
@@ -412,7 +420,7 @@ export function buildRiicEfficiencySchedule(
       Fiammetta: undefined,
     };
   });
-  const layout = createLayout(plans[0]?.rooms);
+  const layout = maaLayout ?? createLayout(plans[0]?.rooms);
   if (plans.length === 0 || layout.length === 0) {
     throw new Error("排班缺少可供 riic-efficiency 计算的班次或基建布局");
   }
@@ -444,7 +452,7 @@ export function buildRiicEfficiencySchedule(
       ...normalizedEfficiencySettings,
       ...(treatSkillsAsUnlocked
         ? {
-            progressionProfile: createProgressionProfile(operatorProfiles),
+            progressionProfile: createProgressionProfile(statesById),
             treatSkillsAsUnlocked: true,
           }
         : {}),
@@ -501,11 +509,7 @@ function roomProductKey(room) {
   return PRODUCT_RESOURCE_KEYS[product] || "";
 }
 
-function createResourceRows(
-  result,
-  schedule,
-  { dailyOverview = false } = {},
-) {
+function createResourceRows(result, { dailyOverview = false } = {}) {
   const outputProducts = {
     lmd: ["龙门币", dailyOverview ? "net" : "production"],
     exp: ["中级作战记录", "production"],
@@ -515,24 +519,13 @@ function createResourceRows(
     recruitmentRefresh: ["公开招募标签刷新次数", "production"],
   };
   const roomCounts = new Map();
-  const roomIndexes = new Map();
-  for (const entry of schedule.layout || []) {
-    const index = roomIndexes.get(entry.type) || 0;
-    roomIndexes.set(entry.type, index + 1);
-    const facility = facilityById(
-      result.plans?.[0],
-      facilityId(entry.type, index),
-    );
-    if (entry.type === "hire" && facility?.production) {
-      roomCounts.set(
-        "recruitmentRefresh",
-        (roomCounts.get("recruitmentRefresh") || 0) + 1,
-      );
-    }
-    const resource = roomProductKey({
-      facility: entry.type,
-      product: facility?.production?.product,
-    });
+  // 效率包按物理设施和产物汇总，同一设施每种产物各有一条记录。
+  for (const { facility, production } of result.dailyFacilities || []) {
+    if (!production) continue;
+    const resource =
+      facility.type === "hire"
+        ? "recruitmentRefresh"
+        : roomProductKey({ facility: facility.type, product: production.product });
     if (resource) {
       roomCounts.set(resource, (roomCounts.get(resource) || 0) + 1);
     }
@@ -703,19 +696,14 @@ export function createRiicEfficiencyYield(
     }));
   const orundumProduction = dailyProduction("合成玉");
   const shardProduction = dailyProduction("源石碎片");
-  const craftMaterial = String(
-    result.document?.plans?.[0]?.rooms?.manufacture?.find(
-      (room) => room?.product === "源石碎片",
-    )?.sourceMaterial || "",
-  );
+  const shardMaterials =
+    shardProduction?.effectiveMaterialPerHour ||
+    shardProduction?.materialPerHour ||
+    {};
+  const craftMaterial =
+    Object.keys(shardMaterials).find((name) => name !== "龙门币") || "";
   const craftMaterialConsumptionPerDay = craftMaterial
-    ? Math.max(
-        0,
-        -Number(
-          (shardProduction?.effectiveMaterialPerHour ||
-            shardProduction?.materialPerHour)?.[craftMaterial] || 0,
-        ) * 24,
-      )
+    ? Math.max(0, -Number(shardMaterials[craftMaterial]) * 24)
     : 0;
   const lmdConsumptionPerDay = Math.max(
     0,
@@ -724,10 +712,7 @@ export function createRiicEfficiencyYield(
         (orundumProduction?.effectiveMaterialPerHour ||
           orundumProduction?.materialPerHour)?.["龙门币"] || 0,
       ) +
-      Number(
-        (shardProduction?.effectiveMaterialPerHour ||
-          shardProduction?.materialPerHour)?.["龙门币"] || 0,
-      )
+      Number(shardMaterials["龙门币"] || 0)
     ) * 24,
   );
   const shardConsumptionPerDay = Math.max(
@@ -739,10 +724,8 @@ export function createRiicEfficiencyYield(
   );
   return {
     cycleHours: result.dailyHours,
-    resources: createResourceRows(result, result.document),
-    overviewResources: createResourceRows(result, result.document, {
-      dailyOverview: true,
-    }),
+    resources: createResourceRows(result),
+    overviewResources: createResourceRows(result, { dailyOverview: true }),
     recycleOutputs: result.recycleOutputs || [],
     recycleBoostConsumption,
     roomCount: rooms.length,
@@ -829,10 +812,36 @@ export function createRiicEfficiencySettlement(result) {
   };
 }
 
+function mixedRoomEfficiency(plans, id) {
+  let hours = 0;
+  let weightedEfficiency = 0;
+  for (const plan of plans) {
+    const efficiency = facilityById(plan, id)?.efficiency;
+    const duration = Number(plan.durationHours);
+    if (!Number.isFinite(efficiency) || !Number.isFinite(duration) || duration <= 0) {
+      continue;
+    }
+    hours += duration;
+    weightedEfficiency += efficiency * duration;
+  }
+  return hours ? weightedEfficiency / hours : null;
+}
+
 export function createRiicEfficiencyMetrics(result, yieldSummary) {
+  const roomsById = new Map();
+  for (const { facility, efficiency } of result.dailyFacilities || []) {
+    roomsById.set(facility.id, {
+      key: facility.id,
+      facility: facility.type,
+      index: facility.index,
+      averageEfficiency: roomsById.has(facility.id)
+        ? mixedRoomEfficiency(result.plans, facility.id)
+        : efficiency,
+    });
+  }
+  const rooms = [...roomsById.values()];
   const facilitiesByType = new Map();
-  for (const facility of result.dailyFacilities || []) {
-    const type = facility.facility.type;
+  for (const { facility: type, averageEfficiency } of rooms) {
     const current = facilitiesByType.get(type) || {
       facility: type,
       averageEfficiency: 0,
@@ -841,8 +850,8 @@ export function createRiicEfficiencyMetrics(result, yieldSummary) {
       total: 0,
     };
     current.roomCount += 1;
-    if (Number.isFinite(facility.efficiency)) {
-      current.total += facility.efficiency;
+    if (Number.isFinite(averageEfficiency)) {
+      current.total += averageEfficiency;
       current.calculatedRoomCount += 1;
     }
     facilitiesByType.set(type, current);
@@ -855,12 +864,12 @@ export function createRiicEfficiencyMetrics(result, yieldSummary) {
   }));
   return {
     cycleHours: result.dailyHours,
-    roomCount: (result.dailyFacilities || []).length,
-    calculatedRoomCount: (result.dailyFacilities || []).filter((facility) =>
-      Number.isFinite(facility.efficiency),
+    roomCount: rooms.length,
+    calculatedRoomCount: rooms.filter((room) =>
+      Number.isFinite(room.averageEfficiency),
     ).length,
     facilities,
-    rooms: [],
+    rooms,
     yield: yieldSummary,
     packageResult: result,
   };

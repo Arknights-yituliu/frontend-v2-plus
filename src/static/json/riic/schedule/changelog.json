@@ -18,14 +18,29 @@
     },
     "yield": {
       "label": "收益计算器",
-      "version": "v20261220.0843"
+      "version": "v20261229.2056"
     },
     "recommendation": {
       "label": "调试信息",
-      "version": "v20261203.0832"
+      "version": "v20261229.2056"
     }
   },
   "entries": [
+    {
+      "date": "2026-12-29",
+      "version": "v20261229.2056",
+      "items": [
+        {
+          "module": "收益计算器",
+          "type": "fix",
+          "level": 4,
+          "description": "修正 riic-efficiency 的发电站联动判定。CONFESS-47 和 GALLUS² 分别与其他发电站的拉特兰干员和作业平台联动，触发时无人机充能速度额外提升 5%",
+          "authors": [
+            "Nspace-U"
+          ]
+        }
+      ]
+    },
     {
       "date": "2026-12-20",
       "version": "v20261220.0843",

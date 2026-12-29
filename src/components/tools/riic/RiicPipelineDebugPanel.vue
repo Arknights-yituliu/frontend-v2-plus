@@ -2397,7 +2397,7 @@ const droneTableDebug = computed(() => {
               <strong>riic-efficiency</strong>
               <span v-if="riicEfficiencyResult.result">
                 {{ riicEfficiencyResult.result.dailyHours }}h 周期；
-                {{ riicEfficiencyResult.result.dailyFacilities.length }} 间设施
+                {{ riicEfficiencyResult.actual.roomCount }} 间设施
               </span>
               <span v-else>计算失败</span>
             </header>
@@ -2406,14 +2406,14 @@ const droneTableDebug = computed(() => {
             </p>
             <div class="pipeline-efficiency-comparison-values">
               <article
-                v-for="facility in riicEfficiencyResult.result?.dailyFacilities || []"
-                :key="facility.facility.id"
+                v-for="room in riicEfficiencyResult.actual?.rooms || []"
+                :key="room.key"
               >
                 <span>
-                  {{ getActualScheduleFacilityLabel(facility.facility.type) }}
-                  #{{ facility.facility.index + 1 }}
+                  {{ getActualScheduleFacilityLabel(room.facility) }}
+                  #{{ room.index + 1 }}
                 </span>
-                <strong>{{ formatPercent(facility.efficiency) }}</strong>
+                <strong>{{ formatPercent(room.averageEfficiency) }}</strong>
               </article>
             </div>
             <div class="pipeline-efficiency-comparison-values">

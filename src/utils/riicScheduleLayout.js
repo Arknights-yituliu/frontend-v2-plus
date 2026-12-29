@@ -1,4 +1,7 @@
-import { inferScheduleLayout } from "/src/vendor/riic-efficiency/dist/index.js";
+import {
+  getRiicFacilityPowerConsumption,
+  summarizeRiicFacilityPower,
+} from "./riic/riic-facility-power-model.js";
 
 const ROOM_TYPES = Object.freeze([
   "control",
@@ -300,12 +303,103 @@ export function assignRiicLayoutPositions(layout) {
   });
 }
 
-export function inferRiicScheduleLayout(plans) {
-  const inferred = inferScheduleLayout(Array.isArray(plans) ? plans : []);
-  if (!Array.isArray(inferred) || inferred.length === 0) {
-    throw new Error("布局错误：无法从排班推断设施布局");
+export function summarizeRiicLayoutPower(layout) {
+  return summarizeRiicFacilityPower(
+    layout.map(({ type, level }) => ({
+      facility: type === "hire" ? "office" : type,
+      stationLevel: level,
+    })),
+  );
+}
+
+function inferProductionRooms(plans, type) {
+  // 同一间房跨班只取常驻槽位数的最大值，跑单干员不参与等级和电力推测。
+  const peakCounts = [];
+  for (const plan of plans) {
+    const rooms = plan.rooms[type];
+    if (!Array.isArray(rooms)) {
+      continue;
+    }
+    const count = Math.min(rooms.length, ROOM_COUNT_LIMITS[type]);
+    for (let index = 0; index < count; index++) {
+      const operators = rooms[index]?.operators;
+      const slots = Array.isArray(operators) ? operators.length : 0;
+      peakCounts[index] = Math.max(peakCounts[index] || 0, slots);
+    }
   }
-  return normalizeLayoutEntries(inferred);
+  return peakCounts.map((count) => ({
+    type,
+    level: Math.min(count || DEFAULT_ROOM_LEVELS[type], ROOM_LEVEL_RANGES[type]),
+  }));
+}
+
+function inferPowerRooms(plans) {
+  // MAA 可以把多座发电站的干员合写在一间房里。
+  let count = 0;
+  for (const plan of plans) {
+    const rooms = plan.rooms.power;
+    if (!Array.isArray(rooms)) {
+      continue;
+    }
+    const operatorCount = rooms.reduce(
+      (total, room) => total + (Array.isArray(room?.operators) ? room.operators.filter(Boolean).length : 0),
+      0,
+    );
+    count = Math.max(count, rooms.length, operatorCount);
+  }
+  return Array.from({ length: Math.min(count, ROOM_COUNT_LIMITS.power) }, () => ({
+    type: "power",
+    level: DEFAULT_ROOM_LEVELS.power,
+  }));
+}
+
+function inferDormitories(remaining) {
+  const cost = (stationLevel) => getRiicFacilityPowerConsumption({ facility: "dormitory", stationLevel });
+  const baseCost = cost(1);
+  const rooms = [];
+  // 优先铺满一级宿舍，再从第一间起逐间升级。
+  while (rooms.length < ROOM_COUNT_LIMITS.dormitory && remaining >= baseCost) {
+    rooms.push({ type: "dormitory", level: 1 });
+    remaining -= baseCost;
+  }
+  for (const room of rooms) {
+    while (room.level < ROOM_LEVEL_RANGES.dormitory) {
+      const extra = cost(room.level + 1) - cost(room.level);
+      if (extra > remaining) {
+        break;
+      }
+      room.level++;
+      remaining -= extra;
+    }
+  }
+  return rooms;
+}
+
+export function inferRiicScheduleLayout(plans) {
+  const source = Array.isArray(plans) ? plans : [];
+  const layout = [];
+  if (source.some(({ rooms }) => Array.isArray(rooms.control) && rooms.control.length > 0)) {
+    layout.push({ type: "control", level: DEFAULT_ROOM_LEVELS.control });
+  }
+  layout.push(
+    ...inferProductionRooms(source, "trading"),
+    ...inferProductionRooms(source, "manufacture"),
+    ...inferPowerRooms(source),
+  );
+  for (const type of ["meeting", "processing", "hire", "training", "recycle"]) {
+    layout.push({ type, level: DEFAULT_ROOM_LEVELS[type] });
+  }
+  let { remaining } = summarizeRiicLayoutPower(layout);
+  if (remaining < 0) {
+    for (const room of layout) {
+      if (room.type === "meeting" || room.type === "hire") {
+        room.level = 1;
+      }
+    }
+    remaining = summarizeRiicLayoutPower(layout).remaining;
+  }
+  layout.push(...inferDormitories(remaining));
+  return normalizeLayoutEntries(layout);
 }
 
 export function reconcileRiicScheduleLayout(
