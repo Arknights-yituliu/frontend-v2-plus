@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createServer } from "vite";
 
 const projectRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const vendorRoot = path.join(projectRoot, "src", "vendor", "riic-efficiency");
@@ -139,6 +140,19 @@ assert.equal(withLayout.layoutSource, "document", "显式 layout 应直接使用
 assert.equal(withLayout.dailyHours, 24, "1440 分钟班次应结算为 24 小时周期");
 assert.ok(withLayout.dailyFacilities.length > 0, "结算结果应包含设施效率");
 
+for (const period of [
+  [["00:00", "23:59"]],
+  [["08:00", "07:59"]],
+  [["08:00", "23:59"], ["00:00", "07:59"]],
+]) {
+  const timed = engine.calculateEfficiency(
+    { layout, settings, plans: [{ ...completedPlans[0], period }] },
+    { catalog, ruleset },
+  );
+  assert.equal(timed.dailyHours, 24, "单班覆盖全天应按 24 小时结算");
+  assert.deepEqual(timed.dailyOutputs, withLayout.dailyOutputs);
+}
+
 const withoutLayout = engine.calculateEfficiency(
   { settings, plans },
   { catalog, ruleset },
@@ -202,6 +216,196 @@ assert.ok(
   "二者都显示时赤金或作战记录加速项应包含数量和点数基础产出",
 );
 
-console.log(
-  "check-riic-maa-calculator: 布局推测、房间补齐、MAA/通用无人机与结果展示契约一致",
-);
+const vite = await createServer({
+  configFile: false,
+  server: { middlewareMode: true, hmr: false, watch: null },
+  optimizeDeps: { noDiscovery: true },
+});
+try {
+  const {
+    inferRiicScheduleLayout,
+    reconcileRiicScheduleLayout,
+    resolveRiicScheduleLayout,
+  } = await vite.ssrLoadModule("/src/utils/riicScheduleLayout.js");
+  const runOrderOperators = ["但书", "龙舌兰", "佩佩"];
+  const runnerPlans = [{
+    duration: 1440,
+    rooms: {
+      control: [{}],
+      trading: [{ operators: ["德克萨斯"], runOrderOperators, product: "LMD" }],
+      power: [{ operators: ["翎羽"] }],
+    },
+  }];
+  const beforeInference = structuredClone(runnerPlans);
+  const inferred = inferRiicScheduleLayout(runnerPlans);
+  assert.deepEqual(levelsOf(inferred, "trading"), [1], "推测设施等级时只统计常驻干员");
+  assert.deepEqual(levelsOf(inferred, "dormitory"), [3, 2, 1, 1], "跑单槽位不能改变宿舍电力预算");
+  const acrossShifts = inferRiicScheduleLayout([
+    ...runnerPlans,
+    { rooms: { trading: [{ operators: ["能天使", "拉普兰德"] }, { runOrderOperators: ["但书"] }] } },
+  ]);
+  assert.deepEqual(levelsOf(acrossShifts, "trading"), [2, 3], "跨班取常驻人数峰值，只有跑单干员时按空房默认三级");
+  const resolved = resolveRiicScheduleLayout({ plans: runnerPlans });
+  assert.deepEqual(resolved.find((room) => room.type === "trading"), {
+    type: "trading", level: 1, position: "B101",
+  });
+  assert.deepEqual(reconcileRiicScheduleLayout(resolved, inferred), resolved, "编辑器保存时保留推测布局");
+  const explicit = [{ type: "trading", level: 2, position: "B101" }];
+  assert.deepEqual(resolveRiicScheduleLayout({ plans: runnerPlans, layout: explicit }), explicit);
+  const legacy = resolveRiicScheduleLayout({ plans: runnerPlans, scheduleType: { trading: 2, dormitory: 0 } });
+  assert.deepEqual(levelsOf(legacy, "trading"), [1, 3]);
+  assert.deepEqual(levelsOf(legacy, "dormitory"), []);
+  assert.deepEqual(runnerPlans, beforeInference, "推测布局不能修改原始排班或跑单干员");
+
+  // 除跑单槽位外，与效率包对照跨班人数、合并发电站和功能房电力临界值。
+  const roomsByStaff = (...counts) => counts.map((count) => ({ operators: Array(count).fill("干员") }));
+  for (const sample of [
+    plans,
+    [{ rooms: { trading: roomsByStaff(3, 1, 1), power: roomsByStaff(1) } }],
+    [{ rooms: { trading: roomsByStaff(3, 2), power: roomsByStaff(1) } }],
+    [{ rooms: { trading: roomsByStaff(3, 3), manufacture: roomsByStaff(3, 3, 3, 3, 3), power: roomsByStaff(2) } }],
+    [
+      { rooms: { manufacture: roomsByStaff(1, 0), power: roomsByStaff(3) } },
+      { rooms: { manufacture: roomsByStaff(2, 0, 1), power: roomsByStaff(1, 1) } },
+    ],
+  ]) {
+    assert.deepEqual(inferRiicScheduleLayout(sample), engine.inferScheduleLayout(sample));
+  }
+
+  const {
+    buildRiicEfficiencySchedule,
+    calculateRiicEfficiency,
+    createRiicEfficiencyMetrics,
+    createRiicEfficiencyYield,
+  } = await vite.ssrLoadModule("/src/utils/riic/riic-efficiency-adapter.js");
+  const runnerDocument = buildRiicEfficiencySchedule({ plans: runnerPlans }, { maaLayout: resolved });
+  const runnerResult = await calculateRiicEfficiency(runnerDocument);
+  assert.equal(runnerResult.layoutSource, "document", "计算时应沿用一图流推测结果");
+  assert.deepEqual(levelsOf(runnerDocument.layout, "trading"), [1]);
+  assert.deepEqual(runnerPlans, beforeInference, "计算副本不能改变原始跑单名单");
+
+  const imported = {
+    plans: [{
+      duration: 1440,
+      rooms: {
+        trading: [assignment(["能天使", "德克萨斯", "拉普兰德"], "LMD")],
+        power: [assignment(["翎羽", "Lancet-2", "清道夫"])],
+      },
+    }],
+  };
+  const original = structuredClone(imported);
+  const forLevel = (level) => buildRiicEfficiencySchedule(imported, {
+    maaLayout: [
+      { type: "trading", level },
+      ...Array.from({ length: 3 }, () => ({ type: "power", level: 3 })),
+    ],
+  });
+  const reduced = forLevel(1);
+  const reducedRooms = reduced.plans[0].rooms;
+  assert.deepEqual(reducedRooms.trading[0].operators, ["能天使"]);
+  assert.deepEqual(Object.keys(reducedRooms.trading[0].operatorStates), ["能天使"]);
+  assert.deepEqual(reducedRooms.power.map((room) => room.operators), [["翎羽"], ["Lancet-2"], ["清道夫"]]);
+  const reducedResult = await calculateRiicEfficiency(reduced);
+  assert.equal(reducedResult.plans[0].facilities.find((room) => room.facility.type === "trading").efficiency, 136);
+  assert.deepEqual(forLevel(3).plans[0].rooms.trading[0].operators, ["能天使", "德克萨斯", "拉普兰德"]);
+  assert.deepEqual(imported, original, "布局裁剪不能改变原始排班");
+
+  const shards = {
+    plans: [{
+      duration: 1440,
+      rooms: {
+        manufacture: [
+          { ...assignment(["砾"], "Originium Shard"), sourceMaterial: "装置" },
+          assignment(["霜叶"], "Originium Shard"),
+        ],
+      },
+    }],
+  };
+  const shardDocument = buildRiicEfficiencySchedule(shards, {
+    maaLayout: [{ type: "manufacture", level: 3 }, { type: "manufacture", level: 3 }],
+  });
+  const factories = (await calculateRiicEfficiency(shardDocument)).plans[0].facilities;
+  assert.deepEqual(factories[0].production.materialPerHour, { 装置: -1.01, 龙门币: -1010 });
+  assert.equal(factories[1].production.materialPerHour.固源岩, -2.02, "未指定原料时沿用固源岩");
+  const generated = buildRiicEfficiencySchedule(shards, { orundumCraftMaterial: "device" });
+  assert.equal(generated.plans[0].rooms.manufacture[1].sourceMaterial, "装置");
+
+  const operatorTable = await readJson(path.join(projectRoot, "public/json/operator/character_table_simple.v2.json"));
+  const amiya = [
+    { charId: "char_002_amiya", elite: 0, level: 40 },
+    { charId: "char_1001_amiya2", elite: 1, level: 35 },
+    { charId: "char_1037_amiya3", elite: 2, level: 30 },
+  ];
+  const dormitory = (operatorProfiles) => buildRiicEfficiencySchedule({
+    plans: [{
+      duration: 720,
+      rooms: { dormitory: [{ operators: ["阿米娅", "砾"], operatorStates: { 阿米娅: { mood: 12 } } }] },
+    }],
+  }, { maaLayout: [{ type: "dormitory", level: 5 }], operatorProfiles, operatorTable });
+  for (const profiles of [amiya, [...amiya].reverse(), amiya.slice(1)]) {
+    const document = dormitory(profiles);
+    assert.deepEqual(document.plans[0].rooms.dormitory[0].operatorStates.阿米娅, {
+      mood: 12, elite: 2, level: 30,
+    });
+    const result = await calculateRiicEfficiency(document);
+    assert.equal(result.plans[0].dormitoryRecoveries[0].operators[1].rate, 4.15);
+  }
+  const lower = dormitory([amiya[0], { ...amiya[1], elite: 0 }, { ...amiya[2], own: false }]);
+  assert.deepEqual(lower.plans[0].rooms.dormitory[0].operatorStates.阿米娅, {
+    mood: 12, elite: 0, level: 40,
+  });
+  const unlocked = buildRiicEfficiencySchedule(imported, {
+    operatorProfiles: amiya,
+    treatSkillsAsUnlocked: true,
+  });
+  assert.deepEqual(unlocked.settings.progressionProfile.entries, {
+    char_002_amiya: { elite: 2, level: 30, owned: true },
+  });
+
+  for (const name of ["阿米娅（近卫）", "阿米娅（医疗）", "阿米娅(近卫)", "阿米娅(医疗)"]) {
+    const document = buildRiicEfficiencySchedule({
+      plans: [{
+        duration: 480,
+        rooms: {
+          control: [{ operators: [name], operatorStates: { [name]: { mood: 4 } } }],
+          dormitory: [{ operators: ["菲亚梅塔"] }],
+        },
+        Fiammetta: { enable: true, target: name },
+      }],
+    }, {
+      maaLayout: [{ type: "control", level: 5 }, { type: "dormitory", level: 5 }],
+      operatorProfiles: amiya,
+      operatorTable,
+    });
+    const result = await calculateRiicEfficiency(document);
+    const mood = result.plans[0].moods.find((entry) => entry.operator === "阿米娅");
+    assert.equal(mood.start, 24, `菲亚梅塔应在上班前恢复${name}的心情`);
+    assert.ok(Math.abs(mood.end - 16.4) < 1e-6, `${name}上班 8 小时后应剩余 16.4 心情`);
+  }
+
+  // 同一座制造站先产 8 小时赤金，后 16 小时换产，生成器仍应统计为一间。
+  const factoryPlan = (duration, name, product) => ({
+    duration,
+    rooms: { manufacture: [{ level: 3, ...assignment([name], product) }] },
+  });
+  const mixedProduction = (product) => calculateRiicEfficiency(buildRiicEfficiencySchedule({
+    plans: [factoryPlan(480, "砾", "Pure Gold"), factoryPlan(960, "霜叶", product)],
+  }));
+  const mixed = await mixedProduction("Battle Record");
+  const summary = createRiicEfficiencyYield(mixed);
+  const metrics = createRiicEfficiencyMetrics(mixed, summary);
+  assert.equal(metrics.roomCount, 1);
+  assert.equal(metrics.facilities[0].calculatedRoomCount, 1);
+  assert.equal(metrics.rooms[0].averageEfficiency, (136 * 8 + 131 * 16) / 24);
+  for (const rows of [summary.resources, summary.overviewResources]) {
+    assert.equal(rows.find((row) => row.resource === "exp")?.roomCount, 1);
+    assert.equal(rows.find((row) => row.resource === "gold")?.roomCount, 1);
+  }
+  const mixedShards = createRiicEfficiencyYield(await mixedProduction("Originium Shard"));
+  assert.equal(mixedShards.resourceFlows.orundum.craftMaterial, "固源岩");
+  assert.equal(mixedShards.resourceFlows.orundum.craftMaterialConsumptionPerDay, 32.32);
+} finally {
+  await vite.close();
+}
+
+console.log("check-riic-maa-calculator: 排班导入、布局推测与裁剪、练度、混产及无人机检查通过");

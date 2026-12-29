@@ -6,7 +6,6 @@ import { operatorTableV2 as baseOperatorTableV2 } from "/src/utils/gameData.js";
 import ITEM_INFO from "/src/static/json/material/item_info.json";
 import { getItemInfoList } from "/src/utils/item/itemValue.js";
 import { getStageConfig } from "/src/utils/user/userConfig.js";
-import { summarizeRiicFacilityPower } from "/src/utils/riic/riic-facility-power-model.js";
 import {
   DEFAULT_LMD_DRONE_STRATEGIES,
   PURE_GOLD_POINTS,
@@ -21,12 +20,10 @@ import {
   calculateRiicDroneAcceleration,
   calculateRiicEfficiency,
   calculateSanityValues,
-  completeInferredRooms,
   DEFAULT_RIIC_EFFICIENCY_SETTINGS,
   DEFAULT_SANITY_SETTINGS,
   formatDisplayValue,
   formatNumber,
-  inferScheduleLayout,
   normalizeRiicEfficiencySettings,
   resourceLabel,
 } from "/src/utils/riic/riic-efficiency-adapter.js";
@@ -34,8 +31,12 @@ import RiicDisplayCard from "/src/components/tools/riic/RiicDisplayCard.vue";
 import RiicDisplayTile from "/src/components/tools/riic/RiicDisplayTile.vue";
 import RiicMaaOperatorProgressionEditor from "/src/components/tools/riic/RiicMaaOperatorProgressionEditor.vue";
 import RiicRecycleBoostSelect from "/src/components/tools/riic/RiicRecycleBoostSelect.vue";
-import { resolveRiicScheduleLayout } from "/src/utils/riicScheduleLayout.js";
-import { getRiicOperatorProfile } from "/src/utils/riicOperatorIdentity.js";
+import {
+  inferRiicScheduleLayout,
+  resolveRiicScheduleLayout,
+  summarizeRiicLayoutPower,
+} from "/src/utils/riicScheduleLayout.js";
+import { getRiicOperatorProfile, normalizeRiicOperatorId } from "/src/utils/riicOperatorIdentity.js";
 
 const RIIC_MAA_EDITOR_TRANSFER_STORAGE_KEY = "riic_maa_editor_to_efficiency_calculator_v1";
 const RIIC_MAA_CALCULATOR_RETURN_STORAGE_KEY = "riic_maa_calculator_to_editor_v1";
@@ -464,7 +465,7 @@ function formatDroneMaterialAmount(amount, resource) {
 
 const scheduleOperatorNames = computed(() => {
   const names = new Set();
-  for (const plan of sourceSchedule.value?.plans || []) {
+  for (const plan of calculationState.value.document?.plans || []) {
     for (const rooms of Object.values(plan.rooms || {})) {
       for (const room of rooms || []) {
         for (const name of room.operators || []) {
@@ -498,20 +499,19 @@ const calculationSource = computed(async () => {
     if (layout.length === 0) {
       throw new Error("无法从排班推断出设施布局。");
     }
-    const completedPlans = completeInferredRooms(sourceSchedule.value.plans, layout);
     const schedule = {
       ...sourceSchedule.value,
-      plans: completedPlans.map((plan, planIndex) => ({
+      plans: sourceSchedule.value.plans.map((plan, planIndex) => ({
         ...plan,
         duration: Number(planDurations.value[planIndex]),
       })),
     };
     document = buildRiicEfficiencySchedule(schedule, {
+      maaLayout: layout,
       operatorProfiles: treatSkillsAsUnlocked.value ? [] : activeOperators.value,
       operatorTable: operatorTableV2,
       efficiencySettings,
     });
-    document.layout = layout;
     document.settings.treatSkillsAsUnlocked = treatSkillsAsUnlocked.value;
     let result;
     try {
@@ -801,14 +801,7 @@ const layoutForEditing = computed(() =>
     ? layoutEditDraft.value
     : calculationState.value.layout || [],
 );
-const layoutPowerSummary = computed(() =>
-  summarizeRiicFacilityPower(
-    layoutForEditing.value.map((entry) => ({
-      facility: entry.type === "hire" ? "office" : entry.type,
-      stationLevel: entry.level,
-    })),
-  ),
-);
+const layoutPowerSummary = computed(() => summarizeRiicLayoutPower(layoutForEditing.value));
 const showLayoutPowerSummary = computed(
   () => layoutEditorOpen.value || layoutPowerSummary.value.overloaded,
 );
@@ -942,7 +935,7 @@ function applyLayoutEdit() {
 function restoreOriginalLayoutDraft() {
   const originalLayout = Array.isArray(sourceSchedule.value?.layout)
     ? sourceSchedule.value.layout
-    : inferScheduleLayout(sourceSchedule.value?.plans || []);
+    : inferRiicScheduleLayout(sourceSchedule.value?.plans || []);
   layoutEditDraft.value = originalLayout.map((entry) => ({ ...entry }));
   layoutEditError.value = "";
 }
@@ -1021,7 +1014,7 @@ const packageNoticeGroups = computed(() =>
 const rawResultJson = computed(() => (result.value ? JSON.stringify(result.value, null, 2) : ""));
 
 function getOperatorName(operator) {
-  const charId = String(operator?.charId || "").trim();
+  const charId = normalizeRiicOperatorId(operator?.charId);
   return String(operatorTableV2?.[charId]?.name || "").trim();
 }
 

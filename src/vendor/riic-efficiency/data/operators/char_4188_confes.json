@@ -42,7 +42,7 @@
               "condition": {
                 "type": "opGroupInFacility",
                 "group": "cc.g.laterano",
-                "facility": "same",
+                "facility": "power",
                 "other": true
               }
             }
