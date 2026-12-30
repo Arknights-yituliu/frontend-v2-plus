@@ -13,7 +13,7 @@ const props = defineProps({
   },
   shiftName: {
     type: String,
-    default: "当前班次",
+    default: "当前队列",
   },
   operators: {
     type: Array,
@@ -260,13 +260,13 @@ function formatTraceDetails(details) {
       >
         粘贴本房
       </button>
-      <button type="button" @click="emit('copy-shift')">复制本班</button>
+      <button type="button" @click="emit('copy-shift')">复制队列</button>
       <button
         type="button"
         :disabled="!canPasteShift"
         @click="emit('paste-shift')"
       >
-        粘贴本班
+        粘贴队列
       </button>
     </div>
 

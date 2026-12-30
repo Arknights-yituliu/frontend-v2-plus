@@ -30,6 +30,7 @@ import {
   createRiicScheduleLayoutFromRooms,
   getRiicMaaRoomSortValue,
 } from "./riicScheduleLayout.js";
+import { getScheduleQueueName } from "./riicScheduleQueueName.js";
 
 function getOperatorName(operator) {
   const charId = normalizeRiicOperatorId(operator?.charId);
@@ -476,7 +477,7 @@ export function buildRiicMaaScheduleFromPreview({
   const plans = states.map((state, index) => {
     const shift = shifts?.[index] || {};
     const nextShift = shifts?.[(index + 1) % states.length] || {};
-    const name = String(shift?.name || `班次 ${index + 1}`).trim();
+    const name = getScheduleQueueName(index, shift.name).trim();
     const time = String(shift?.time || "").trim();
     const nextTime = String(nextShift?.time || "").trim();
     const duration = getDurationMinutes(time, nextTime);
@@ -514,7 +515,7 @@ export function buildRiicMaaScheduleFromPreview({
     }
     if (usesAlternatingDailyPlans) {
       warnings.add(
-        "一天一换为隔日 A/B 轮换，已保留两份计划，但未写入会重叠的时间段。",
+        "一天一换时两个队列隔日轮换，已保留两份计划，未写入会重叠的时间段。",
       );
     }
     if (!drones && String(shift?.drone?.target || "").trim()) {

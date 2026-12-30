@@ -36,6 +36,7 @@ import {
   resolveRiicScheduleLayout,
   summarizeRiicLayoutPower,
 } from "/src/utils/riicScheduleLayout.js";
+import { formatMaaQueueLabel, getMaaCalculationQueueNames } from "/src/utils/riicScheduleQueueName.js";
 import { getRiicOperatorProfile, normalizeRiicOperatorId } from "/src/utils/riicOperatorIdentity.js";
 
 const RIIC_MAA_EDITOR_TRANSFER_STORAGE_KEY = "riic_maa_editor_to_efficiency_calculator_v1";
@@ -499,10 +500,12 @@ const calculationSource = computed(async () => {
     if (layout.length === 0) {
       throw new Error("无法从排班推断出设施布局。");
     }
+    const queueNames = getMaaCalculationQueueNames(sourceSchedule.value.plans);
     const schedule = {
       ...sourceSchedule.value,
       plans: sourceSchedule.value.plans.map((plan, planIndex) => ({
         ...plan,
+        name: queueNames[planIndex],
         duration: Number(planDurations.value[planIndex]),
       })),
     };
@@ -1119,9 +1122,9 @@ function normalizeProduct(facility, value) {
   }
 }
 
-function normalizeRoom(sourceRoom, facility) {
+function normalizeRoom(sourceRoom, facility, queueLabel) {
   if (!sourceRoom || typeof sourceRoom !== "object" || Array.isArray(sourceRoom)) {
-    throw new Error(`${ROOM_LABELS[facility]}包含无效房间`);
+    throw new Error(`${queueLabel}的${ROOM_LABELS[facility]}包含无效房间`);
   }
   const hasTrainingOperatorSlots =
     facility === "training" &&
@@ -1138,7 +1141,7 @@ function normalizeRoom(sourceRoom, facility) {
           operators.some((operator) => typeof operator !== "string")),
     )
   ) {
-    throw new Error(`${ROOM_LABELS[facility]}干员必须是名称数组`);
+    throw new Error(`${queueLabel}的${ROOM_LABELS[facility]}干员必须是名称数组`);
   }
   const operators = hasTrainingOperatorSlots
     ? operatorValues.flatMap((value) => (value || []).slice(0, 1))
@@ -1158,34 +1161,35 @@ function normalizeSchedulePayload(payload) {
     throw new Error("排班 JSON 顶层必须是对象");
   }
   if (!Array.isArray(payload.plans) || payload.plans.length === 0) {
-    throw new Error("排班 JSON 缺少 plans 班次数组");
+    throw new Error("排班 JSON 缺少 plans 队列数组");
   }
   const plans = payload.plans.map((plan, planIndex) => {
+    const queueLabel = formatMaaQueueLabel(planIndex, plan?.name);
     if (!plan || typeof plan !== "object" || Array.isArray(plan)) {
-      throw new Error(`第 ${planIndex + 1} 班不是有效对象`);
+      throw new Error(`${queueLabel}不是有效对象`);
     }
     const rooms = {};
     if (Array.isArray(plan.rooms)) {
       for (const room of plan.rooms) {
         const facility = normalizeRoomType(room?.facility);
         if (!ROOM_TYPES.has(facility)) {
-          throw new Error(`第 ${planIndex + 1} 班包含无法识别的设施`);
+          throw new Error(`${queueLabel}包含无法识别的设施`);
         }
-        (rooms[facility] ||= []).push(normalizeRoom(room, facility));
+        (rooms[facility] ||= []).push(normalizeRoom(room, facility, queueLabel));
       }
     } else if (plan.rooms && typeof plan.rooms === "object") {
       for (const [rawFacility, sourceRooms] of Object.entries(plan.rooms)) {
         const facility = normalizeRoomType(rawFacility);
         if (!ROOM_TYPES.has(facility)) {
-          throw new Error(`排班包含无法识别的设施：${rawFacility}`);
+          throw new Error(`${queueLabel}包含无法识别的设施：${rawFacility}`);
         }
         if (!Array.isArray(sourceRooms)) {
-          throw new Error(`${ROOM_LABELS[facility]}必须是房间数组`);
+          throw new Error(`${queueLabel}的${ROOM_LABELS[facility]}必须是房间数组`);
         }
-        rooms[facility] = [...(rooms[facility] || []), ...sourceRooms.map((room) => normalizeRoom(room, facility))];
+        rooms[facility] = [...(rooms[facility] || []), ...sourceRooms.map((room) => normalizeRoom(room, facility, queueLabel))];
       }
     } else {
-      throw new Error(`第 ${planIndex + 1} 班缺少 rooms 房间配置`);
+      throw new Error(`${queueLabel}缺少 rooms 房间配置`);
     }
 
     const duration = Number(plan.duration);
@@ -1201,7 +1205,7 @@ function normalizeSchedulePayload(payload) {
       (plan.rooms[facility] || []).flatMap((room, roomIndex) =>
         String(room?.product ?? "").trim()
           ? []
-          : [`第${planIndex + 1}班${ROOM_LABELS[facility]}#${roomIndex + 1}`],
+          : [`${formatMaaQueueLabel(planIndex, plan.name)}的${ROOM_LABELS[facility]}#${roomIndex + 1}`],
       ),
     ),
   );
@@ -1218,14 +1222,14 @@ function normalizeSchedulePayload(payload) {
   );
 
   const roomCountsByFacility = new Map();
-  for (const plan of plans) {
+  for (const [planIndex, plan] of plans.entries()) {
     for (const [facility, rooms] of Object.entries(plan.rooms)) {
       if (!rooms.length) {
         continue;
       }
       const expectedCount = roomCountsByFacility.get(facility);
       if (expectedCount !== undefined && expectedCount !== rooms.length) {
-        throw new Error(`${ROOM_LABELS[facility]}在不同班次中的房间数量不一致`);
+        throw new Error(`${formatMaaQueueLabel(planIndex, plan.name)}的${ROOM_LABELS[facility]}数量与其他队列不一致`);
       }
       roomCountsByFacility.set(facility, rooms.length);
     }
@@ -1285,7 +1289,7 @@ function applySchedule(
   scheduleWarnings.value = schedule.plans.flatMap((plan, index) => {
     const rawDuration = payload.plans[index]?.duration;
     return rawDuration !== undefined && !(Number.isInteger(Number(rawDuration)) && Number(rawDuration) > 0)
-      ? [`${plan.name || `第 ${index + 1} 班`}的时长无效，已根据 24 小时周期自动分配。`]
+      ? [`${formatMaaQueueLabel(index, plan.name)}的时长无效，已根据 24 小时周期自动分配。`]
       : [];
   });
   importedFromMaaEditor.value = fromMaaEditor;
@@ -1991,7 +1995,7 @@ onUnmounted(() => {
             </span>
             基础价值点
           </span>
-          <span class="summary-meta">{{ basePoints?.columns?.length || 0 }} 个班次</span>
+          <span class="summary-meta">{{ basePoints?.columns?.length || 0 }} 个队列</span>
         </summary>
         <div class="result-body">
           <div v-if="basePoints?.columns?.length" class="base-point-grid queue-columns">

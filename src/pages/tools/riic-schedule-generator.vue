@@ -157,6 +157,7 @@ import {
   prepareRiicMaaScheduleForExport,
   RIIC_TRAINING_ROOM_OPERATOR_SLOT_COUNT,
 } from "/src/utils/riicScheduleExport.js";
+import { getScheduleQueueName } from "/src/utils/riicScheduleQueueName.js";
 import {
   createRiicYieldEngineRunningResult,
 } from "/src/utils/riicYieldEngines/contract.js";
@@ -614,45 +615,48 @@ function normalizeTwoShiftRotationMode(value) {
   return value === "manual" ? "manual" : "maa";
 }
 
-function isMaaTwoShiftRotation(shiftMode, rotationMode) {
-  return (
-    shiftMode === "twice" &&
-    normalizeTwoShiftRotationMode(rotationMode) === "maa"
-  );
-}
+const DEFAULT_SCHEDULE_QUEUES = Object.freeze({
+  once: [
+    { sourceStateIndex: 0, time: "09:00" },
+    { sourceStateIndex: 1, time: "09:00" },
+  ],
+  twice: {
+    maa: [
+      { sourceStateIndex: 0, time: "09:00" },
+      { sourceStateIndex: 1, time: "21:00" },
+    ],
+    manual: [
+      { sourceStateIndex: 0, time: "09:00" },
+      { sourceStateIndex: 1, time: "17:00" },
+      { sourceStateIndex: 2, time: "01:00" },
+    ],
+  },
+  // 一天三换的底层时段为 12/6/6h，09:00 起的队列依次对应 6/6/12h。
+  threeTimes: [
+    { sourceStateIndex: 1, time: "09:00" },
+    { sourceStateIndex: 2, time: "15:00" },
+    { sourceStateIndex: 0, time: "21:00" },
+  ],
+});
 
-function getSchedulePreviewStateCount(
+function getDefaultScheduleQueues(
   shiftMode,
   rotationMode = twoShiftRotationMode.value,
 ) {
-  return {
-    once: 2,
-    twice: isMaaTwoShiftRotation(shiftMode, rotationMode) ? 2 : 3,
-    threeTimes: 3,
-  }[shiftMode] || 0;
-}
-
-function getSchedulePreviewStateOrder(
-  shiftMode,
-  rotationMode = twoShiftRotationMode.value,
-) {
-  return {
-    once: [1, 0],
-    twice: isMaaTwoShiftRotation(shiftMode, rotationMode)
-      ? [1, 0]
-      : [2, 0, 1],
-    threeTimes: [1, 2, 0],
-  }[shiftMode] || [];
-}
-
-function getDefaultSchedulePreviewStateIndex(
-  shiftMode = confirmedLayoutPlan.value?.shiftMode,
-) {
-  if (shiftMode === "threeTimes") {
-    return 2;
+  if (shiftMode === "twice") {
+    return DEFAULT_SCHEDULE_QUEUES.twice[normalizeTwoShiftRotationMode(rotationMode)];
   }
+  return DEFAULT_SCHEDULE_QUEUES[shiftMode] || [];
+}
 
-  return shiftMode ? 1 : 0;
+function getSchedulePreviewStateCount(shiftMode, rotationMode) {
+  return getDefaultScheduleQueues(shiftMode, rotationMode).length;
+}
+
+function getSchedulePreviewStateOrder(shiftMode, rotationMode) {
+  return getDefaultScheduleQueues(shiftMode, rotationMode).map(
+    (queue) => queue.sourceStateIndex,
+  );
 }
 
 function getScheduleClockMinutes(value) {
@@ -707,54 +711,12 @@ function withDefaultScheduleShiftPeriod(shift, shifts, index) {
   };
 }
 
-function createDefaultScheduleShifts(
-  shiftMode,
-  rotationMode = twoShiftRotationMode.value,
-) {
-  if (isMaaTwoShiftRotation(shiftMode, rotationMode)) {
-    return [
-      { id: "shift-1", name: "B\u73ed", time: "09:00" },
-      { id: "shift-2", name: "A\u73ed", time: "21:00" },
-    ].map((shift) => ({
-      ...shift,
-      description: "",
-      descriptionPost: "",
-      fiammetta: {
-        enable: false,
-        target: "",
-        order: "pre",
-      },
-      drone: {
-        target: "",
-        pinned: false,
-        disabled: false,
-        order: "pre",
-      },
-    })).map((shift, index, shifts) =>
-      withDefaultScheduleShiftPeriod(shift, shifts, index),
-    );
-  }
-
-  const defaults = {
-    once: [
-      { name: "B班", time: "09:00" },
-      { name: "A班", time: "09:00" },
-    ],
-    twice: [
-      { name: "C班", time: "09:00" },
-      { name: "A班", time: "17:00" },
-      { name: "B班", time: "01:00" },
-    ],
-    threeTimes: [
-      { name: "A班", time: "09:00" },
-      { name: "B班", time: "15:00" },
-      { name: "C班", time: "21:00" },
-    ],
-  }[shiftMode] || [];
-
-  const shifts = defaults.map((shift, index) => ({
+function createDefaultScheduleShifts(shiftMode, rotationMode) {
+  const queues = getDefaultScheduleQueues(shiftMode, rotationMode);
+  const shifts = queues.map(({ time }, index) => ({
     id: `shift-${index + 1}`,
-    ...shift,
+    name: getScheduleQueueName(index),
+    time,
     description: "",
     descriptionPost: "",
     fiammetta: {
@@ -853,11 +815,32 @@ function getScheduleExecutionSettingsModeKey(
   shiftMode,
   rotationMode = twoShiftRotationMode.value,
 ) {
-  return `${String(shiftMode || "").trim()}:${
-    isMaaTwoShiftRotation(shiftMode, rotationMode)
-      ? "maa"
-      : normalizeTwoShiftRotationMode(rotationMode)
-  }`;
+  return `${String(shiftMode || "").trim()}:${normalizeTwoShiftRotationMode(rotationMode)}`;
+}
+
+// 旧版一天一换、两换将最后一个队列放在首位。按旧下标迁移，避免依赖可编辑的名称。
+function getSavedQueueIndexes(settings, shiftMode, rotationMode) {
+  if (settings?.usesSequentialQueues || !["once", "twice"].includes(shiftMode)) {
+    return [];
+  }
+  return getSchedulePreviewStateCount(shiftMode, rotationMode) === 2
+    ? [1, 0]
+    : [1, 2, 0];
+}
+
+function restoreQueueRoomOverrides(overrides, savedIndexes) {
+  if (!savedIndexes.length) {
+    return overrides;
+  }
+  return Object.fromEntries(
+    Object.entries(overrides || {}).map(([key, value]) => {
+      const restoredKey = key.replace(/^(\d+):/, (prefix, savedIndex) => {
+        const index = savedIndexes.indexOf(Number(savedIndex));
+        return index < 0 ? prefix : `${index}:`;
+      });
+      return [restoredKey, value];
+    }),
+  );
 }
 
 function normalizeScheduleExecutionSettings(
@@ -874,6 +857,9 @@ function normalizeScheduleExecutionSettings(
     getScheduleExecutionSettingsModeKey(shiftMode, rotationMode);
   const sourceShifts =
     modeMatches && Array.isArray(value?.shifts) ? value.shifts : [];
+  const savedIndexes = modeMatches
+    ? getSavedQueueIndexes(value, shiftMode, rotationMode)
+    : [];
   const legacyTimes = modeMatches && Array.isArray(value?.changeTimes)
     ? value.changeTimes
     : [];
@@ -895,22 +881,40 @@ function normalizeScheduleExecutionSettings(
       (time, index) => persistedTimes[index] === time,
     );
 
-  const shifts = emptySettings.shifts.map((defaultShift, index) => {
-      const sourceShift = sourceShifts[index] || {};
+  // 默认时间仍从 09:00 开始。已有自定义时间或换班范围时，整套时间随原队列迁移。
+  const keepSavedTimes =
+    savedIndexes.length > 0 &&
+    persistedTimes.some((time, index) => {
+      const defaults = emptySettings.shifts[index];
+      const shift = sourceShifts[index];
+      return (
+        (time && time !== defaults?.time) ||
+        (shift?.periodStart && shift.periodStart !== defaults?.periodStart) ||
+        (shift?.periodEnd && shift.periodEnd !== defaults?.periodEnd)
+      );
+    });
+  const shifts = emptySettings.shifts.map(
+    (defaultShift, index) => {
+      const savedIndex = savedIndexes[index] ?? index;
+      const sourceShift = sourceShifts[savedIndex] || {};
+      const timeIndex = keepSavedTimes ? savedIndex : index;
+      const timing = sourceShifts[timeIndex];
       const fallbackTime =
         legacyTimes.length > 0
-          ? String(legacyTimes[index % legacyTimes.length] || "").trim()
+          ? String(legacyTimes[timeIndex % legacyTimes.length] || "").trim()
           : "";
       const time = usesLegacyManualTwiceTimes
         ? defaultShift.time
-        : String(sourceShift?.time || fallbackTime).trim();
+        : String(timing?.time || fallbackTime).trim();
       const name = String(sourceShift?.name || "").trim();
+      const isLegacyDefault =
+        !value?.usesQueueNames && name === ["A班", "B班", "C班"][index];
 
-      const periodStart = String(sourceShift?.periodStart || "").trim();
-      const periodEnd = String(sourceShift?.periodEnd || "").trim();
+      const periodStart = String(timing?.periodStart || "").trim();
+      const periodEnd = String(timing?.periodEnd || "").trim();
       return {
         id: defaultShift.id,
-        name: name || defaultShift.name,
+        name: !name || isLegacyDefault ? defaultShift.name : name,
         time: /^\d{2}:\d{2}$/.test(time) ? time : defaultShift.time,
         periodStart: /^\d{2}:\d{2}$/.test(periodStart)
           ? periodStart
@@ -919,7 +923,7 @@ function normalizeScheduleExecutionSettings(
           ? periodEnd
           : defaultShift.periodEnd,
         periodCustomized:
-          sourceShift?.periodCustomized === true ||
+          timing?.periodCustomized === true ||
           (/^\d{2}:\d{2}$/.test(periodStart) &&
             /^\d{2}:\d{2}$/.test(periodEnd)),
         description: String(sourceShift?.description || "").trim(),
@@ -929,7 +933,8 @@ function normalizeScheduleExecutionSettings(
         ),
         drone: normalizeScheduleDroneSettings(sourceShift?.drone, legacyDrone),
       };
-    });
+    },
+  );
   const normalizedShifts = shifts.map((shift, index) =>
     shift.periodCustomized
       ? shift
@@ -940,6 +945,7 @@ function normalizeScheduleExecutionSettings(
   );
 
   return {
+    savedIndexes,
     shifts: normalizedShifts,
     calculationMode: normalizeScheduleCalculationMode(value?.calculationMode),
     riicEfficiencySettings: normalizeRiicEfficiencySettings(
@@ -959,6 +965,8 @@ function normalizeScheduleExecutionSettings(
 
 function createScheduleExecutionSettingsSnapshot() {
   return {
+    usesQueueNames: true,
+    usesSequentialQueues: true,
     modeKey: getScheduleExecutionSettingsModeKey(
       confirmedLayoutPlan.value?.shiftMode,
       twoShiftRotationMode.value,
@@ -1028,8 +1036,7 @@ function resetScheduleExecutionSettings({
   scheduleExecutionSettings.exportInfo = nextSettings.exportInfo;
   automaticScheduleRoomOperatorOverrides.value = {};
   clearSchedulePreviewRoomEdits();
-  activeSchedulePreviewStateIndex.value =
-    getDefaultSchedulePreviewStateIndex();
+  activeSchedulePreviewStateIndex.value = 0;
 }
 
 const activeStep = computed(() => steps[currentStep.value]);
@@ -3595,16 +3602,6 @@ const schedulePreviewShifts = computed(() =>
   scheduleExecutionSettingsComplete.value
     ? scheduleExecutionSettings.shifts.map((shift) => ({ ...shift }))
     : [],
-);
-const orderedSchedulePreviewStateIndexes = computed(() =>
-  (riicSchedulePreview.value?.states || [])
-    .map((_, index) => index)
-    .sort((left, right) =>
-      String(schedulePreviewShifts.value[left]?.name || "").localeCompare(
-        String(schedulePreviewShifts.value[right]?.name || ""),
-        "zh-CN",
-      ),
-    ),
 );
 const activeSchedulePreviewDrone = computed(() =>
   normalizeScheduleDroneSettings(
@@ -6357,9 +6354,10 @@ const riicScheduleDuplicateOperatorChecks = computed(() => {
       .filter(([, rooms]) => rooms.length > 1)
       .map(([operatorKey, rooms]) => ({
         stateIndex,
-        shiftName:
-          schedulePreviewShifts.value[stateIndex]?.name ||
-          `班次 ${stateIndex + 1}`,
+        shiftName: getScheduleQueueName(
+          stateIndex,
+          schedulePreviewShifts.value[stateIndex]?.name,
+        ),
         operatorKey,
         operatorName:
           operatorTableV2?.[operatorKey]?.name || operatorKey,
@@ -6772,8 +6770,7 @@ watch(
 watch(
   () => riicSchedulePreview.value?.sourceKey,
   () => {
-    activeSchedulePreviewStateIndex.value =
-      getDefaultSchedulePreviewStateIndex();
+    activeSchedulePreviewStateIndex.value = 0;
     selectedSchedulePreviewRoomKey.value = "";
   },
 );
@@ -8999,9 +8996,10 @@ function createSetAssessmentScheduleSnapshot() {
     capturedAt: new Date().toISOString(),
     states: preview.states.map((state) => ({
       index: Number(state?.index || 0),
-      name:
-        String(schedulePreviewShifts.value?.[state?.index]?.name || "").trim() ||
-        `班段 ${Number(state?.index || 0) + 1}`,
+      name: getScheduleQueueName(
+        state?.index ?? 0,
+        schedulePreviewShifts.value[state?.index]?.name,
+      ).trim(),
       startHour: Number(state?.startHour || 0),
       durationHours: Number(state?.durationHours || 0),
       rooms: (state?.rooms || []).map((room) => ({
@@ -9238,14 +9236,16 @@ function applySavedWizardState(parsedDraft) {
     normalizeSavedRoomGroupFallbackQueueStates(
       generatedState.roomGroupFallbackQueueStates,
     );
-  automaticScheduleRoomOperatorOverrides.value = normalizeSavedScheduleRoomOperatorOverrides(
-    generatedState.automaticScheduleRoomOperatorOverrides,
-    { preserveMetadata: true },
-  );
   const savedExecutionSettings = normalizeScheduleExecutionSettings(
     editState.scheduleExecutionSettings,
     confirmedLayoutPlan.value?.shiftMode,
     twoShiftRotationMode.value,
+  );
+  const restoreOverrides = (overrides) =>
+    restoreQueueRoomOverrides(overrides, savedExecutionSettings.savedIndexes);
+  automaticScheduleRoomOperatorOverrides.value = normalizeSavedScheduleRoomOperatorOverrides(
+    restoreOverrides(generatedState.automaticScheduleRoomOperatorOverrides),
+    { preserveMetadata: true },
   );
   scheduleExecutionSettings.shifts = savedExecutionSettings.shifts;
   scheduleExecutionSettings.calculationMode =
@@ -9259,7 +9259,7 @@ function applySavedWizardState(parsedDraft) {
   scheduleExecutionSettings.exportInfo = savedExecutionSettings.exportInfo;
   scheduleRoomOperatorOverrides.value =
     normalizeSavedScheduleRoomOperatorOverrides(
-      editState.scheduleRoomOperatorOverrides,
+      restoreOverrides(editState.scheduleRoomOperatorOverrides),
     );
   scheduleRoomProductOverrides.value =
     normalizeSavedScheduleRoomProductOverrides(
@@ -9271,7 +9271,7 @@ function applySavedWizardState(parsedDraft) {
     );
   scheduleRoomMaaSettingOverrides.value =
     normalizeSavedScheduleRoomMaaSettingOverrides(
-      editState.scheduleRoomMaaSettingOverrides,
+      restoreOverrides(editState.scheduleRoomMaaSettingOverrides),
     );
   scheduleRoomMaaIndexAssignments.value =
     normalizeSavedScheduleRoomMaaIndexAssignments(
@@ -10698,7 +10698,7 @@ onBeforeUnmount(() => {
                 </p>
               </header>
               <RiicSchedulePreview
-                v-for="stateIndex in orderedSchedulePreviewStateIndexes"
+                v-for="(_, stateIndex) in riicSchedulePreview.states"
                 :key="`output-preview-${riicSchedulePreview.key}-${stateIndex}`"
                 :preview="riicScheduleDisplayPreview"
                 :active-state-index="stateIndex"
@@ -10923,7 +10923,7 @@ onBeforeUnmount(() => {
                 </p>
               </header>
               <RiicSchedulePreview
-                v-for="stateIndex in orderedSchedulePreviewStateIndexes"
+                v-for="(_, stateIndex) in riicSchedulePreview.states"
                 :key="`export-${riicSchedulePreview.key}-${stateIndex}`"
                 :preview="riicScheduleDisplayPreview"
                 :active-state-index="stateIndex"
@@ -10978,7 +10978,7 @@ onBeforeUnmount(() => {
                 :room="activeSchedulePreviewRoom"
                 :shift-name="
                   schedulePreviewShifts[activeSchedulePreviewStateIndex]
-                    ?.name || '当前班次'
+                    ?.name || '当前队列'
                 "
                 :operators="scheduleRoomEditorOperators"
                 :operator-matches="scheduleRoomEditorOperatorMatches"
@@ -11046,6 +11046,7 @@ onBeforeUnmount(() => {
               : riicScheduleResultSnapshot.actual?.yield
           "
           :shifts="schedulePreviewShifts"
+          shift-heading="队列"
           :drone-target-preview-keys-by-state="
             scheduleDroneTargetPreviewKeysByState
           "

@@ -27,6 +27,7 @@ import {
   resolveRiicScheduleLayout,
 } from "/src/utils/riicScheduleLayout.js";
 import { buildRiicOperatorIdByName } from "/src/utils/riicOperatorIdentity.js";
+import { createMaaEditorPlans, getScheduleQueueName, normalizeMaaQueueFields } from "/src/utils/riicScheduleQueueName.js";
 import {
   addRiicScheduleExportFields,
   convertRiicTrainingRoomOperatorsForMaaExport,
@@ -81,7 +82,7 @@ async function getOperatorDataByAccount() {
 
 const scheduleSetPanel = ref(['set'])
 
-let plansTemplate = ref(SCHEDULE_TEMPLATE)
+const plansTemplate = ref(createMaaEditorPlans(SCHEDULE_TEMPLATE))
 
 
 let executionTimeList = ref([])
@@ -206,6 +207,7 @@ function scheduleTypeButtonAction() {
  */
 function choosePlanTimes(num) {
   scheduleTypeV2.value.planTimes = num
+  selectedScheduleIndex.value = Math.min(selectedScheduleIndex.value, num - 1)
 }
 
 /**
@@ -536,7 +538,7 @@ function checkPlanDuplicateOperator(index, charName, status) {
   //如果是入驻干员并且检查表里干员状态是已经入驻，弹出警告
   if (duplicateOperatorTable.value[index][charName] && status) {
 
-    createMessage({type: 'error', text: translate('schedule', 'schedule.OperatorStationedDifferent')})
+    createMessage({type: 'error', text: translate('schedule', 'schedule.DuplicateQueueOperator')})
     return false;
   }
   // 更新检查表里干员状态
@@ -574,15 +576,20 @@ function pasteOperatorList() {
   }
 }
 
-let tmpPlanData = ref({index: 0, plan: ''})
+const tmpPlanData = ref(null)
 
 function copyPlan() {
-  tmpPlanData.value.plan = JSON.stringify(plansTemplate.value[selectedScheduleIndex.value])
-  tmpPlanData.value.index = selectedScheduleIndex.value + 1
+  tmpPlanData.value = {
+    index: selectedScheduleIndex.value,
+    plan: JSON.stringify(plansTemplate.value[selectedScheduleIndex.value]),
+  }
 }
 
 function pastePlan() {
-  plansTemplate.value[selectedScheduleIndex.value] = JSON.parse(tmpPlanData.value.plan)
+  if (!tmpPlanData.value) return
+  const plan = JSON.parse(tmpPlanData.value.plan)
+  normalizeMaaQueueFields(plan, selectedScheduleIndex.value, getScheduleQueueName(tmpPlanData.value.index))
+  plansTemplate.value[selectedScheduleIndex.value] = plan
   duplicateOperatorTable.value[selectedScheduleIndex.value] = {}
 }
 
@@ -806,6 +813,7 @@ onBeforeUnmount(saveScheduleEditorDraft)
 function createSchedule() {
   let plans = []
   for (let i = 0; i < scheduleTypeV2.value.planTimes; i++) {
+    normalizeMaaQueueFields(plansTemplate.value[i], i)
     let plan = {
       name: plansTemplate.value[i].name,
       description: plansTemplate.value[i].description,
@@ -969,7 +977,7 @@ async function importScheduleByFile() {
  */
 function importSchedule(schedule) {
   if (!Array.isArray(schedule?.plans) || schedule.plans.length === 0) {
-    throw new Error("排班 JSON 缺少 plans 班次数组")
+    throw new Error("排班 JSON 缺少 plans 队列数组")
   }
 
   const layout = resolveRiicScheduleLayout({
@@ -1000,6 +1008,7 @@ function importSchedule(schedule) {
     power: getLayoutCount("power"),
     dormitory: getLayoutCount("dormitory"),
   }
+  selectedScheduleIndex.value = Math.min(selectedScheduleIndex.value, planTimes - 1)
   selectedScheduleType.value =
     SCHEDULE_MENU.find(
       (menu) =>
@@ -1023,6 +1032,7 @@ function importSchedule(schedule) {
     plansTemplate.value[index].name = name
     plansTemplate.value[index].description = description
     plansTemplate.value[index].description_post = description_post
+    normalizeMaaQueueFields(plansTemplate.value[index], index)
     const validDuration = Number(duration)
     if (Number.isFinite(validDuration) && validDuration > 0) {
       plansTemplate.value[index].duration = Math.round(validDuration)
@@ -1270,7 +1280,7 @@ function useNewUI() {
             <p>房间编号为下图中的编号</p>
             <img src="/image/schedule/房间编号.jpg" alt="" class="guide-image">
             <h2>定时换班</h2>
-            <p>不打开定时换班设置，MAA将默认按照排班的顺序执行排班，打开后将按照时间段执行排班</p>
+            <p>未开启定时换班时，MAA 按队列顺序执行排班。开启后，MAA 按设定的时间段执行排班。</p>
             <h2>基建布局上的房间编号</h2>
             <img src="/image/schedule/基建布局.jpg" alt="" class="guide-image">
             <p>布局的房间位置不影响换班，MAA执行排班时会根据房间编号进行换班，制造站#1对应下图的01房间</p>
@@ -1384,8 +1394,7 @@ function useNewUI() {
                   <span class="room-set-description">{{ translate('schedule', 'schedule.TimedShiftChange') }}</span>
                   <v-switch color="success" density="compact" hide-details
                             v-model="isPeriod"></v-switch>
-                  <!--不选择则按班次顺序执行-->
-                  <div class="schedule-set-tip">&emsp;{{ translate('schedule', 'schedule.TimedShiftChangeTip') }}</div>
+                  <div class="schedule-set-tip">&emsp;{{ translate('schedule', 'schedule.QueueOrderTip') }}</div>
                 </div>
 
 
@@ -1400,31 +1409,32 @@ function useNewUI() {
 
       </div>
       <div class="flex schedule-box">
-        <v-card class="schedule-item-card" v-for="(index,scheduleIndex) in scheduleTypeV2.planTimes">
-          {{ `#${scheduleIndex}` }}
+        <v-card class="schedule-item-card" v-for="(num, scheduleIndex) in scheduleTypeV2.planTimes" :key="scheduleIndex">
+          {{ translate('schedule', 'schedule.Shift') }}{{ num }}
           <v-list density="compact">
-            <!--当前换班表名称-->
+            <!--当前队列名称-->
             <v-list-item>
               <v-list-item-title>
-                <span class="font-bold">{{ translate('schedule', 'schedule.ShiftName') }}</span>
+                <span class="font-bold">{{ translate('schedule', 'schedule.QueueName') }}</span>
               </v-list-item-title>
               <v-text-field variant="outlined" hide-details density="compact"
-                            v-model="plansTemplate[scheduleIndex].name">
+                            v-model="plansTemplate[scheduleIndex].name"
+                            @blur="normalizeMaaQueueFields(plansTemplate[scheduleIndex], scheduleIndex)">
               </v-text-field>
             </v-list-item>
-            <!--排班表描述-->
+            <!--当前队列描述-->
             <v-list-item>
               <v-list-item-title>
-                <span class="font-bold">{{ translate('schedule', 'schedule.ShiftDescription') }}</span>
+                <span class="font-bold">{{ translate('schedule', 'schedule.QueueDescription') }}</span>
               </v-list-item-title>
               <v-text-field density="compact" hide-details variant="outlined"
                             v-model="plansTemplate[scheduleIndex].description">
               </v-text-field>
             </v-list-item>
-            <!--换班表完成后的描述-->
+            <!--当前队列完成后的描述-->
             <v-list-item>
               <v-list-item-title>
-                <span class="font-bold">{{ translate('schedule', 'schedule.ShiftDescriptionPost') }}</span>
+                <span class="font-bold">{{ translate('schedule', 'schedule.QueueDescriptionPost') }}</span>
               </v-list-item-title>
               <v-text-field density="compact" hide-details variant="outlined"
                             v-model="plansTemplate[scheduleIndex].description_post">
