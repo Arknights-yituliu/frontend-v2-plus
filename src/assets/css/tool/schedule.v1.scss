@@ -30,7 +30,7 @@
 }
 
 
-.building-factory-template {
+.schedule-v1-page .building-factory-template {
   padding: 4px 0;
   justify-content: center;
   margin: 4px auto;
@@ -41,83 +41,65 @@
   user-select: none;
 }
 
-.building-factory-group {
+.schedule-v1-page .building-factory-group {
   padding-inline: 0 !important;
   padding: 0;
 }
 
-.building-factory-name {
+.schedule-v1-page .building-factory-name {
   font-size: 20px;
 }
 
-.room-template {
-  padding: 4px;
-  justify-content: center;
-  margin: 4px auto;
-  border-radius: 3px;
-  font-weight: 600;
-  width: 280px;
-  height: 80px;
-  user-select: none;
-}
-
-.room-title {
-  width: 100%;
-  justify-content: center;
-  display: flex;
-}
-
-
 /* 设施样式 */
 
-.trading {
+.schedule-v1-page .trading {
   background-color: #0288d130;
   color: #0288d1;
 }
 
-.manufacture {
+.schedule-v1-page .manufacture {
   background-color: #ffb50030;
   color: #ffb500;
 }
 
-.power {
+.schedule-v1-page .power {
   background-color: #43a04730;
   color: #43a047;
 }
 
-.control {
+.schedule-v1-page .control {
   background-color: #43a04730;
   color: #43a047;
 }
 
-.dormitory {
+.schedule-v1-page .dormitory {
   background-color: #009fb430;
   color: #009fb4;
 }
 
-.meeting {
+.schedule-v1-page .meeting {
   background-color: #7e7e7e30;
   color: #7e7e7e;
 }
 
-.processing {
-  background-color: #7e7e7e30;
-  color: #7e7e7e;
-
-}
-
-.hire {
+.schedule-v1-page .processing {
   background-color: #7e7e7e30;
   color: #7e7e7e;
 
 }
 
-.training {
+.schedule-v1-page .hire {
+  background-color: #7e7e7e30;
+  color: #7e7e7e;
+
+}
+
+.schedule-v1-page .training {
   background-color: #7e7e7e30;
   color: #7e7e7e;
 }
 
-.recycle {
+.schedule-v1-page .recycle {
   background-color: #7e7e7e30;
   color: #7e7e7e;
 }

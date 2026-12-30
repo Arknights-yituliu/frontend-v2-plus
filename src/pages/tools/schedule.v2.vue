@@ -70,7 +70,7 @@ const roomTypeMenu = [
   { label: "贸易站", value: "trading" },
   { label: "制造站", value: "manufacture" },
   { label: "办公室", value: "hire" },
-  { label: "加工站", value: "workshop" },
+  { label: "加工站", value: "processing" },
   { label: "宿舍", value: "dormitory" },
   { label: "控制中枢", value: "control" },
   { label: "发电站", value: "power" },
@@ -272,7 +272,6 @@ function chooseRoom(roomType, index) {
   }
 
   // 点击设施时同步选中下方「工作场所」筛选，只替换工作场所条件，保留势力/体系等其他筛选。
-  // 加工站与训练室刻意不提供跳转：这两个位置不需要放效率干员，命中面太大反而干扰排班。
   const condition = roomWorkplaceFilterMap.get(roomType);
   if (condition) {
     selectedConditions.value = selectedConditions.value.filter(item => item.groupKey !== "room");
@@ -305,33 +304,12 @@ function clearFilters() {
   commonFilterOperator();
 }
 
-const roomTypeFilterMap = new Map();
-
-for (const condition of operatorFilterConditionTable.room.conditions) {
-  roomTypeFilterMap.set(condition.roomType, condition);
-}
-
-// 设施类型 → 「工作场所」筛选条件。这里按设施类型（加工站是 processing）显式映射，
-// 而不是依赖 operatorFilterConditionTable 里的 roomType（加工站在筛选表里叫 workshop）。
-// 加工站和训练室刻意排除：这两个位置不需要放效率干员，跳转筛选反而干扰排班。
-const ROOM_WORKPLACE_FILTER_KEYS = {
-  trading: "trading",
-  manufacture: "manufacture",
-  hire: "hire",
-  dormitory: "dormitory",
-  control: "control",
-  power: "power",
-  meeting: "meeting",
-  recycle: "recycle",
-};
-
 const roomWorkplaceFilterMap = new Map();
 
-for (const [roomType, filterKey] of Object.entries(ROOM_WORKPLACE_FILTER_KEYS)) {
-  const condition = roomTypeFilterMap.get(filterKey);
-  if (condition) {
-    roomWorkplaceFilterMap.set(roomType, condition);
-  }
+for (const condition of operatorFilterConditionTable.room.conditions) {
+  // 加工站在技能筛选表中叫 workshop，在 MAA 排班表中叫 processing。
+  const roomType = condition.roomType === "workshop" ? "processing" : condition.roomType;
+  roomWorkplaceFilterMap.set(roomType, condition);
 }
 
 /**

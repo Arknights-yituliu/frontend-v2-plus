@@ -98,7 +98,7 @@ const roomTypeMenu = [
   {label: "贸易站", value: "trading"},
   {label: "制造站", value: "manufacture"},
   {label: "办公室", value: "hire"},
-  {label: "加工站", value: "workshop"},
+  {label: "加工站", value: "processing"},
   {label: "宿舍", value: "dormitory"},
   {label: "控制中枢", value: "control"},
   {label: "发电站", value: "power"},
