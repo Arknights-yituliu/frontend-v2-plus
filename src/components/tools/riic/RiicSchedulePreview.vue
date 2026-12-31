@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from "vue";
+import { getScheduleQueueName } from "/src/utils/riicScheduleQueueName.js";
 import {
   getOperatorAvatarStyle,
   getOperatorAvatarUrl,
@@ -98,28 +99,24 @@ const activeState = computed(() => {
   return states[props.activeStateIndex] || states[0] || null;
 });
 const displayShifts = computed(() =>
-  (props.preview?.states || [])
-    .map((state, index) => {
-      const savedShift = props.shifts[index] || {};
-      return {
-        ...state,
-        name: String(savedShift.name || `${String.fromCharCode(65 + index)}班`),
-        time: String(savedShift.time || "09:00"),
-        fiammetta:
-          savedShift?.fiammetta?.enable === true
-            ? {
-                target: String(savedShift.fiammetta.target || "").trim(),
-              }
-            : null,
-      };
-    })
-    .sort((left, right) => left.name.localeCompare(right.name, "zh-CN")),
+  (props.preview?.states || []).map((state, index) => {
+    const savedShift = props.shifts[index] || {};
+    return {
+      ...state,
+      name: getScheduleQueueName(index, savedShift.name),
+      time: String(savedShift.time || "09:00"),
+      fiammetta:
+        savedShift?.fiammetta?.enable === true
+          ? {
+              target: String(savedShift.fiammetta.target || "").trim(),
+            }
+          : null,
+    };
+  }),
 );
 const activeShift = computed(
   () =>
-    displayShifts.value.find(
-      (shift) => shift.index === props.activeStateIndex,
-    ) ||
+    displayShifts.value[props.activeStateIndex] ||
     displayShifts.value[0] ||
     null,
 );
@@ -521,7 +518,7 @@ function dropOperator(room, operator) {
           gridTemplateColumns: `repeat(${Math.max(displayShifts.length, 1)}, minmax(0, 1fr))`,
         }"
         role="tablist"
-        aria-label="班次"
+        aria-label="队列"
       >
         <div
           v-for="shift in displayShifts"
@@ -540,7 +537,7 @@ function dropOperator(room, operator) {
             :value="shift.name"
             type="text"
             class="schedule-preview-state-name"
-            :aria-label="`班次 ${shift.index + 1} 名称`"
+            :aria-label="`${shift.name}名称`"
             @input="updateShift(shift.index, 'name', $event)"
           />
           <button
@@ -561,11 +558,11 @@ function dropOperator(room, operator) {
       v-else-if="!outputDecorated"
       class="schedule-preview-export-heading"
     >
-      <strong>{{ activeShift?.name || "班次" }}</strong>
+      <strong>{{ getScheduleQueueName(activeStateIndex, activeShift?.name) }}</strong>
       <span>{{ activeShift?.time || "09:00" }}</span>
     </header>
     <header v-else class="schedule-preview-output-shift-heading">
-      <strong>{{ activeShift?.name || "班次" }}</strong>
+      <strong>{{ getScheduleQueueName(activeStateIndex, activeShift?.name) }}</strong>
       <span>{{ activeShiftPeriod }}</span>
     </header>
 

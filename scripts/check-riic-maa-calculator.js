@@ -3,6 +3,12 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createServer } from "vite";
+import {
+  createMaaEditorPlans,
+  formatMaaQueueLabel,
+  getMaaCalculationQueueNames,
+  normalizeMaaQueueFields,
+} from "../src/utils/riicScheduleQueueName.js";
 
 const projectRoot = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
 const vendorRoot = path.join(projectRoot, "src", "vendor", "riic-efficiency");
@@ -18,6 +24,29 @@ const INFERENCE_EXPORTS = [
 async function readJson(filePath) {
   return JSON.parse(await readFile(filePath, "utf8"));
 }
+
+// 直接导入和从横、竖版编辑器转入应得到相同的队列编号。
+const queuePlans = [
+  { name: "队列2", description: "队列2的描述", description_post: "自定义说明" },
+  { name: " " },
+  { name: "队列3" },
+];
+const queueNames = ["队列1", "队列2", "队列3"];
+assert.deepEqual(getMaaCalculationQueueNames(queuePlans), queueNames);
+assert.equal(queuePlans[0].name, "队列2", "计算副本不能改写源排班");
+assert.equal(formatMaaQueueLabel(0, queuePlans[0].name), "队列1");
+assert.equal(formatMaaQueueLabel(1, ""), "队列2");
+queuePlans.forEach((plan, index) => normalizeMaaQueueFields(plan, index));
+assert.deepEqual(queuePlans.map((plan) => plan.name), queueNames);
+assert.equal(queuePlans[0].description, "队列1的描述");
+assert.equal(queuePlans[0].description_post, "自定义说明");
+assert.deepEqual(getMaaCalculationQueueNames([{ name: "早班" }, { name: "早班" }, { name: "夜班" }]), [
+  "队列1（早班）", "队列2（早班）", "夜班",
+]);
+const template = await readJson(path.join(projectRoot, "src/static/json/build/plans_template.json"));
+const editorPlans = createMaaEditorPlans(template);
+assert.deepEqual(editorPlans.slice(0, 3).map((plan) => plan.name), queueNames);
+assert.notEqual(editorPlans[0].rooms, template[0].rooms, "横、竖版不能修改共享模板");
 
 async function loadRuntime() {
   const engine = await import(

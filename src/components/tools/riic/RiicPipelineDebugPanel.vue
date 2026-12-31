@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from "vue";
+import { getScheduleQueueName } from "/src/utils/riicScheduleQueueName.js";
 
 const props = defineProps({
   groups: {
@@ -618,7 +619,7 @@ const pipelineDebugText = computed(() => {
   }
   for (const [stateIndex, state] of (props.schedulePreview?.states || []).entries()) {
     lines.push(
-      `班次${stateIndex + 1} ${state?.startHour || 0}h 起 ${state?.durationHours || 0}h`,
+      `${getPreviewQueueName(stateIndex)} ${state?.startHour || 0}h 起 ${state?.durationHours || 0}h`,
     );
     for (const room of state.rooms || []) {
       lines.push(
@@ -1038,10 +1039,12 @@ function getDroneTableRoomLabel(room, key) {
   return String(key || "").trim() || "--";
 }
 
+function getPreviewQueueName(index) {
+  return getScheduleQueueName(index, props.scheduleShifts[index]?.name).trim();
+}
+
 function getDroneTableShiftLabel(shift, index) {
-  const name = String(
-    shift?.name || `${String.fromCharCode(65 + index)}班`,
-  ).trim();
+  const name = getPreviewQueueName(index);
   const time = String(shift?.time || "").trim();
   return time ? `${name} ${time}` : name;
 }
@@ -2170,7 +2173,7 @@ const droneTableDebug = computed(() => {
                 {{ effect.candidateName }} / {{ effect.ownerName }}：
                 +{{ formatPercent(effect.expectedBonusPercent) }}
                 <span v-for="state in effect.states" :key="state.stateIndex">
-                  班次 {{ state.stateIndex + 1 }}：
+                  试算班段 {{ state.stateIndex + 1 }}：
                   {{ state.matchingOperatorNames.join("、") || "无" }}
                   +{{ formatPercent(state.bonusPercent) }}
                 </span>
@@ -2443,7 +2446,7 @@ const droneTableDebug = computed(() => {
           class="pipeline-nested"
           open
         >
-          <summary>riic-efficiency 班次 / 房间 / 干员计算明细</summary>
+          <summary>riic-efficiency 队列 / 房间 / 干员计算明细</summary>
           <div class="pipeline-efficiency-plan-list">
             <section
               v-for="(plan, planIndex) in riicEfficiencyResult.result.plans"
@@ -3223,7 +3226,7 @@ const droneTableDebug = computed(() => {
             <table>
               <thead>
                 <tr>
-                  <th scope="col">班次</th>
+                  <th scope="col">队列</th>
                   <th
                     v-for="column in droneTableDebug.columns"
                     :key="column.key"
@@ -3427,13 +3430,13 @@ const droneTableDebug = computed(() => {
           </details>
 
           <details class="pipeline-actual-room-details">
-            <summary>最终预览班次</summary>
+            <summary>最终预览队列</summary>
             <div v-if="row.finalSchedule.length">
               <span
                 v-for="assignment in row.finalSchedule"
                 :key="`${assignment.stateIndex}:${assignment.label}`"
               >
-                班次 {{ assignment.stateIndex + 1 }}（{{
+                {{ getPreviewQueueName(assignment.stateIndex) }}（{{
                   assignment.startHour
                 }}-{{ assignment.startHour + assignment.durationHours }}h）/
                 {{ assignment.label }} / Lv.{{

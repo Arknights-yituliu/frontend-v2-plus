@@ -26,6 +26,7 @@ import {
   writeRiicScheduleEditorDraft,
 } from "/src/utils/riicScheduleEditorDraft.js";
 import { buildRiicOperatorIdByName } from "/src/utils/riicOperatorIdentity.js";
+import { createMaaEditorPlans, getScheduleQueueName, normalizeMaaQueueFields } from "/src/utils/riicScheduleQueueName.js";
 import {
   addRiicScheduleExportFields,
   convertRiicTrainingRoomOperatorsForMaaExport,
@@ -55,8 +56,7 @@ async function getOperatorDataByAccount() {
   });
 }
 
-let plansTemplate = ref("");
-plansTemplate.value = SCHEDULE_TEMPLATE;
+const plansTemplate = ref(createMaaEditorPlans(SCHEDULE_TEMPLATE));
 
 let executionTimeList = ref([]);
 for (let i = 0; i < 7; i++) {
@@ -70,7 +70,7 @@ const roomTypeMenu = [
   { label: "贸易站", value: "trading" },
   { label: "制造站", value: "manufacture" },
   { label: "办公室", value: "hire" },
-  { label: "加工站", value: "workshop" },
+  { label: "加工站", value: "processing" },
   { label: "宿舍", value: "dormitory" },
   { label: "控制中枢", value: "control" },
   { label: "发电站", value: "power" },
@@ -125,6 +125,10 @@ let scheduleTypeV2 = ref({
 });
 let scheduleLayout = ref(null);
 
+function getQueueLabel(number) {
+  return `${translate("schedule", "schedule.Shift")}${number}`;
+}
+
 /**
  * 获得获得房间内的干员
  * @param {string} room 设施类型
@@ -173,6 +177,7 @@ function scheduleTypeButtonAction() {}
  */
 function choosePlanTimes(num) {
   scheduleTypeV2.value.planTimes = num;
+  selectedPlanIndex.value = Math.min(selectedPlanIndex.value, num - 1);
 }
 
 /**
@@ -267,7 +272,6 @@ function chooseRoom(roomType, index) {
   }
 
   // 点击设施时同步选中下方「工作场所」筛选，只替换工作场所条件，保留势力/体系等其他筛选。
-  // 加工站与训练室刻意不提供跳转：这两个位置不需要放效率干员，命中面太大反而干扰排班。
   const condition = roomWorkplaceFilterMap.get(roomType);
   if (condition) {
     selectedConditions.value = selectedConditions.value.filter(item => item.groupKey !== "room");
@@ -300,33 +304,12 @@ function clearFilters() {
   commonFilterOperator();
 }
 
-const roomTypeFilterMap = new Map();
-
-for (const condition of operatorFilterConditionTable.room.conditions) {
-  roomTypeFilterMap.set(condition.roomType, condition);
-}
-
-// 设施类型 → 「工作场所」筛选条件。这里按设施类型（加工站是 processing）显式映射，
-// 而不是依赖 operatorFilterConditionTable 里的 roomType（加工站在筛选表里叫 workshop）。
-// 加工站和训练室刻意排除：这两个位置不需要放效率干员，跳转筛选反而干扰排班。
-const ROOM_WORKPLACE_FILTER_KEYS = {
-  trading: "trading",
-  manufacture: "manufacture",
-  hire: "hire",
-  dormitory: "dormitory",
-  control: "control",
-  power: "power",
-  meeting: "meeting",
-  recycle: "recycle",
-};
-
 const roomWorkplaceFilterMap = new Map();
 
-for (const [roomType, filterKey] of Object.entries(ROOM_WORKPLACE_FILTER_KEYS)) {
-  const condition = roomTypeFilterMap.get(filterKey);
-  if (condition) {
-    roomWorkplaceFilterMap.set(roomType, condition);
-  }
+for (const condition of operatorFilterConditionTable.room.conditions) {
+  // 加工站在技能筛选表中叫 workshop，在 MAA 排班表中叫 processing。
+  const roomType = condition.roomType === "workshop" ? "processing" : condition.roomType;
+  roomWorkplaceFilterMap.set(roomType, condition);
 }
 
 /**
@@ -524,7 +507,7 @@ function checkPlanDuplicateOperator(index, charName, status) {
   }
   //如果是入驻干员并且检查表里干员状态是已经入驻，弹出警告
   if (duplicateOperatorTable.value[index][charName] && status) {
-    cMessage(translate("schedule", "schedule.OperatorStationedDifferent"), "error");
+    cMessage(translate("schedule", "schedule.DuplicateQueueOperator"), "error");
     return false;
   }
   // 更新检查表里干员状态
@@ -559,17 +542,20 @@ function pasteOperatorList() {
   }
 }
 
-let tmpPlanData = ref({ index: 0, plan: "" });
+const tmpPlanData = ref(null);
 
 function copyPlan() {
-  tmpPlanData.value.plan = JSON.stringify(plansTemplate.value[selectedPlanIndex.value]);
-  tmpPlanData.value.index = selectedPlanIndex.value + 1;
+  tmpPlanData.value = {
+    index: selectedPlanIndex.value,
+    plan: JSON.stringify(plansTemplate.value[selectedPlanIndex.value]),
+  };
 }
 
 function pastePlan() {
-  plansTemplate.value[selectedPlanIndex.value] = fillMissingRoomBuckets(
-    JSON.parse(tmpPlanData.value.plan),
-  );
+  if (!tmpPlanData.value) return;
+  const plan = JSON.parse(tmpPlanData.value.plan);
+  normalizeMaaQueueFields(plan, selectedPlanIndex.value, getScheduleQueueName(tmpPlanData.value.index));
+  plansTemplate.value[selectedPlanIndex.value] = fillMissingRoomBuckets(plan);
   duplicateOperatorTable.value[selectedPlanIndex.value] = {};
 }
 
@@ -817,6 +803,7 @@ function fillMissingRoomBuckets(plan) {
 function createSchedule() {
   let plans = [];
   for (let i = 0; i < scheduleTypeV2.value.planTimes; i++) {
+    normalizeMaaQueueFields(plansTemplate.value[i], i);
     let plan = {
       name: plansTemplate.value[i].name,
       description: plansTemplate.value[i].description,
@@ -991,7 +978,7 @@ function importSchedule(schedule, { preserveUnsupportedRooms = false } = {}) {
     return;
   }
   if (!Array.isArray(schedule?.plans) || schedule.plans.length === 0) {
-    throw new Error("排班 JSON 缺少 plans 班次数组");
+    throw new Error("排班 JSON 缺少 plans 队列数组");
   }
 
   const layout = resolveRiicScheduleLayout({
@@ -1035,6 +1022,7 @@ function importSchedule(schedule, { preserveUnsupportedRooms = false } = {}) {
     power: getLayoutCount("power"),
     dormitory: getLayoutCount("dormitory"),
   };
+  selectedPlanIndex.value = Math.min(selectedPlanIndex.value, planTimes - 1);
   selectedScheduleType.value =
     SCHEDULE_MENU.find(
       (item) =>
@@ -1070,6 +1058,7 @@ function importSchedule(schedule, { preserveUnsupportedRooms = false } = {}) {
     plansTemplate.value[index].name = name;
     plansTemplate.value[index].description = description;
     plansTemplate.value[index].description_post = description_post;
+    normalizeMaaQueueFields(plansTemplate.value[index], index);
     const validDuration = getValidPlanDuration(duration);
     if (validDuration !== null) {
       plansTemplate.value[index].duration = validDuration;
@@ -1370,7 +1359,7 @@ function openMaaScheduleCalculator() {
             <p>房间编号为下图中的编号</p>
             <img src="/image/schedule/房间编号.jpg" alt="" class="guide-image" />
             <h2>定时换班</h2>
-            <p>不打开定时换班设置，MAA将默认按照排班的顺序执行排班，打开后将按照时间段执行排班</p>
+            <p>未开启定时换班时，MAA 按队列顺序执行排班。开启后，MAA 按设定的时间段执行排班。</p>
             <h2>基建布局上的房间编号</h2>
             <img src="/image/schedule/基建布局.jpg" alt="" class="guide-image" />
             <p>布局的房间位置不影响换班，MAA执行排班时会根据房间编号进行换班，制造站#1对应下图的01房间</p>
@@ -1444,20 +1433,21 @@ function openMaaScheduleCalculator() {
       <v-card title="排班设置" class="m-8">
         <v-card-text>
           <div class="flex flex-wrap align-center">
-            <!--当前换班表名称-->
+            <!--当前队列名称-->
             <v-text-field
-              :label="translate('schedule', 'schedule.ShiftName')"
+              :label="translate('schedule', 'schedule.QueueName')"
               hide-details
               density="compact"
               variant="outlined"
               v-model="plansTemplate[selectedPlanIndex].name"
+              @blur="normalizeMaaQueueFields(plansTemplate[selectedPlanIndex], selectedPlanIndex)"
               class="m-4"
             >
             </v-text-field>
 
-            <!--当前换班表描述-->
+            <!--当前队列描述-->
             <v-text-field
-              :label="translate('schedule', 'schedule.ShiftDescription')"
+              :label="translate('schedule', 'schedule.QueueDescription')"
               hide-details
               density="compact"
               variant="outlined"
@@ -1466,9 +1456,9 @@ function openMaaScheduleCalculator() {
             >
             </v-text-field>
 
-            <!--当前换班表完成后的描述-->
+            <!--当前队列完成后的描述-->
             <v-text-field
-              :label="translate('schedule', 'schedule.ShiftDescriptionPost')"
+              :label="translate('schedule', 'schedule.QueueDescriptionPost')"
               hide-details
               density="compact"
               variant="outlined"
@@ -1582,14 +1572,13 @@ function openMaaScheduleCalculator() {
             <!--定时换班-->
             <span class="room-set-description">{{ translate("schedule", "schedule.TimedShiftChange") }}</span>
             <v-switch color="success" density="compact" hide-details v-model="isPeriod"></v-switch>
-            <!--不选择则按班次顺序执行-->
-            <div class="schedule-set-tip">&emsp;{{ translate("schedule", "schedule.TimedShiftChangeTip") }}</div>
+            <div class="schedule-set-tip">&emsp;{{ translate("schedule", "schedule.QueueOrderTip") }}</div>
           </div>
 
           <!--定时换班-->
           <div class="flex flex-wrap align-center">
             <div class="flex flex-wrap justify-center" v-for="(num, index) in scheduleTypeV2.planTimes" :key="index">
-              <span style="margin: 0 8px">{{ translate("schedule", "schedule.Shift") }}{{ num }}</span>
+              <span style="margin: 0 8px">{{ getQueueLabel(num) }}</span>
               <el-time-picker v-model="executionTimeList[index][0]" placeholder="Arbitrary time" style="width: 140px" />
               <span style="margin: 0 8px">to</span>
               <el-time-picker v-model="executionTimeList[index][1]" placeholder="Arbitrary time" style="width: 140px" />
@@ -1691,16 +1680,15 @@ function openMaaScheduleCalculator() {
         </v-card-text>
       </v-card>
 
-      <!--复制/粘贴换班表：移到网格上方，避免占用左列的高度、
+      <!--复制/粘贴队列：移到网格上方，避免占用左列的高度、
           导致左列与中列/右列的行高不一致（三列底边对齐时会把生产设施顶上去一行）-->
       <div class="copy-btn-wrap copy-btn-bar">
-        <span>
-          {{ translate("schedule", "schedule.TempPlan") }}&nbsp;
-          {{ translate("schedule", "schedule.Shift") }}
-          {{ tmpPlanData.index }}
+        <span v-if="tmpPlanData">
+          {{ translate("schedule", "schedule.TempPlan") }}{{ getQueueLabel(tmpPlanData.index + 1) }}
         </span>
+        <span v-else>{{ translate("schedule", "schedule.QueueNotCopied") }}</span>
         <v-btn color="primary" @click="copyPlan()" :text="translate('schedule', 'schedule.CopyPlan')"> </v-btn>
-        <v-btn color="primary" @click="pastePlan()" :text="translate('schedule', 'schedule.PastePlan')"> </v-btn>
+        <v-btn color="primary" :disabled="!tmpPlanData" @click="pastePlan()" :text="translate('schedule', 'schedule.PastePlan')"> </v-btn>
       </div>
 
       <div class="room-wrap">
@@ -1867,7 +1855,7 @@ function openMaaScheduleCalculator() {
         </div>
       </div>
 
-      <!--选择当前排班表-->
+      <!--选择当前队列-->
       <div class="schedule-set-bar" style="justify-content: center">
         <span>{{ translate("schedule", "schedule.CurrentShift") }}</span>
         <v-btn
@@ -1880,7 +1868,7 @@ function openMaaScheduleCalculator() {
           class="room_times"
           style="margin: 0 8px"
         >
-          {{ translate("schedule", "schedule.Shift") }}{{ num }}
+          {{ getQueueLabel(num) }}
         </v-btn>
       </div>
 

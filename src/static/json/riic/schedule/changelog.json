@@ -14,7 +14,7 @@
     },
     "assembler": {
       "label": "组装器",
-      "version": "v20261205.1423"
+      "version": "v20261230.1448"
     },
     "yield": {
       "label": "收益计算器",
@@ -26,6 +26,30 @@
     }
   },
   "entries": [
+    {
+      "date": "2026-12-30",
+      "version": "v20261230.1448",
+      "items": [
+        {
+          "module": "组装器",
+          "type": "update",
+          "level": 3,
+          "description": "各换班模式统一按执行顺序从队列1开始编号，队列1的默认起始时间为 09:00",
+          "authors": [
+            "Nspace-U"
+          ]
+        },
+        {
+          "module": "组装器",
+          "type": "fix",
+          "level": 3,
+          "description": "修复自定义名称可能打乱排班预览、导出设置和排班图片中队列顺序的问题",
+          "authors": [
+            "Nspace-U"
+          ]
+        }
+      ]
+    },
     {
       "date": "2026-12-29",
       "version": "v20261229.2056",

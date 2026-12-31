@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import Dexie from 'dexie'
 import { ElMessage } from 'element-plus'
 import ItemImage from '/src/components/sprite/ItemImage.vue'
 import { getOperatorAvatarUrl, getOperatorAvatarStyle, getSkillIconUrl } from '/src/utils/arknightsResource.js'
@@ -68,7 +69,15 @@ const tableCaptureRefs = ref([])
 const isExportingTable = ref(false)
 const layoutSettings = ref(savedSettings.layoutSettings)
 const imageTheme = ref(savedSettings.imageTheme)
+const icons = ref({})
+const iconDb = new Dexie('logicalByteYieldOverviewAvatars')
+iconDb.version(1).stores({ avatars: 'charId' })
+iconDb.version(2).stores({ skillIcons: 'key' })
 const portraits = ref({})
+const imagesLoading = computed(() =>
+  Object.values(icons.value).some(icon => icon.busy) ||
+  Object.values(portraits.value).some(portrait => portrait.loading),
+)
 let portraitDbPromise = null
 let stopCharacterDataSubscription = () => {}
 
@@ -127,6 +136,23 @@ const operatorMatches = computed(() => {
   })
 })
 const validMatches = computed(() => operatorMatches.value.filter(match => match.operator && match.rows.length))
+const iconControls = computed(() => {
+  const controls = {}
+  for (const { operator, rows } of validMatches.value) {
+    const { charId, name } = operator
+    controls[charId] = [
+      { key: charId, title: `${name}头像`, label: '头像', defaultSrc: getOperatorAvatarUrl(charId) },
+      ...rows.filter(row => row.iconKey).map(row => ({
+        key: row.iconKey,
+        title: `${row.skillNumber}技能图标${row.subtitle ? ' · ' + row.subtitle : ''}`,
+        label: '技能图标',
+        isSkill: true,
+        defaultSrc: getSkillIconUrl(row.skillIcon),
+      })),
+    ]
+  }
+  return controls
+})
 
 const overviewStyle = computed(() => ({
   '--overview-card-width':
@@ -233,6 +259,131 @@ function saveYieldOverviewSettings() {
     }))
   } catch (error) {
     console.warn('收益速览页面参数保存失败:', error)
+  }
+}
+
+function iconTable(control) {
+  return control.isSkill ? iconDb.skillIcons : iconDb.avatars
+}
+
+async function loadIcon(control) {
+  const { key, label, defaultSrc } = control
+  icons.value[key] = { defaultSrc, src: undefined, fileName: '', busy: true, loaded: false, failed: false }
+  const icon = icons.value[key]
+  try {
+    const stored = await iconTable(control).get(key)
+    if (stored?.dataUrl) {
+      icon.src = stored.dataUrl
+      icon.fileName = stored.fileName
+    }
+  } catch (error) {
+    console.warn(`已保存${label}读取失败:`, error)
+  } finally {
+    icon.src ||= icon.defaultSrc
+    icon.busy = false
+  }
+}
+
+watch(iconControls, controls => {
+  const activeKeys = new Set()
+  for (const control of Object.values(controls).flat()) {
+    const { key, defaultSrc } = control
+    activeKeys.add(key)
+    const icon = icons.value[key]
+    if (!icon) {
+      void loadIcon(control)
+    } else if (icon.defaultSrc !== defaultSrc) {
+      // 更新干员数据时，同一技能位的默认图标可能变化。
+      icon.defaultSrc = defaultSrc
+      if (!icon.fileName && icon.src !== undefined) {
+        Object.assign(icon, { src: defaultSrc, loaded: false, failed: false })
+      }
+    }
+  }
+  for (const key of Object.keys(icons.value)) {
+    if (!activeKeys.has(key)) delete icons.value[key]
+  }
+}, { immediate: true })
+
+function iconStatusText({ key, label }) {
+  const icon = icons.value[key]
+  if (icon?.src === undefined) return `正在读取已保存的${label}`
+  if (icon.failed || !icon.src) {
+    return icon.fileName ? `手动${label}加载失败，请重新导入` : `未匹配到自动${label}，请手动导入`
+  }
+  if (icon.fileName) return `手动${label}：${icon.fileName}`
+  return icon.loaded ? `已自动匹配${label}` : `正在匹配${label}`
+}
+
+function handleIconLoad(event, key) {
+  const icon = icons.value[key]
+  if (!icon || event.target.getAttribute('src') !== icon.src) return
+  icon.loaded = event.type === 'load'
+  icon.failed = event.type === 'error'
+}
+
+async function createIconDataUrl(file) {
+  const bitmap = await createImageBitmap(file)
+  try {
+    // html2canvas 不支持 object-fit: cover，先居中裁方以保持预览和导出一致。
+    const side = Math.min(bitmap.width, bitmap.height)
+    const size = Math.min(side, 256)
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = size
+    const context = canvas.getContext('2d')
+    context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, size, size)
+    return canvas.toDataURL('image/png')
+  } finally {
+    bitmap.close()
+  }
+}
+
+async function handleIconUpload(event, control) {
+  const input = event.target
+  const file = input.files?.[0]
+  input.value = ''
+  const { key, label } = control
+  const icon = icons.value[key]
+  if (!file || !icon || icon.busy) return
+  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+    ElMessage.warning('请选择图片文件')
+    return
+  }
+
+  icon.busy = true
+  try {
+    const dataUrl = await createIconDataUrl(file)
+    if (icons.value[key] !== icon) return
+    Object.assign(icon, { src: dataUrl, fileName: file.name, loaded: false, failed: false })
+    const id = control.isSkill ? { key } : { charId: key }
+    try {
+      await iconTable(control).put({ ...id, dataUrl, fileName: file.name })
+      ElMessage.success(`${label}已导入并保存`)
+    } catch (error) {
+      console.warn(`${label}保存失败:`, error)
+      ElMessage.warning(`${label}已应用，但刷新后可能无法恢复`)
+    }
+  } catch (error) {
+    ElMessage.warning(`无法读取${label}，请选择有效的图片`)
+  } finally {
+    icon.busy = false
+  }
+}
+
+async function restoreDefaultIcon(control) {
+  const { key, label } = control
+  const icon = icons.value[key]
+  if (!icon || icon.busy) return
+  icon.busy = true
+  Object.assign(icon, { src: icon.defaultSrc, fileName: '', loaded: false, failed: false })
+  try {
+    await iconTable(control).delete(key)
+    ElMessage.success(`已恢复默认${label}`)
+  } catch (error) {
+    console.warn(`${label}删除失败:`, error)
+    ElMessage.warning(`已恢复默认${label}，但保存记录删除失败`)
+  } finally {
+    icon.busy = false
   }
 }
 
@@ -654,9 +805,14 @@ function buildOperatorRows(operator, context, map) {
     }
 
     const totalCost = getMaterialCost(mergedCost, map)
+    const skillNumber = index + 1
+    const key = `skill${skillNumber}`
     rows.push({
-      key: `skill${index + 1}`,
-      title: `${index + 1}技能专精`,
+      key,
+      skillNumber,
+      // 不同干员可能共用技能图标，按干员和原始技能位分别保存。
+      iconKey: `${operator.charId}:${key}`,
+      title: `${skillNumber}技能专精`,
       subtitle: skillNameList[index]?.skillName || '',
       skillIcon: skillNameList[index]?.skillIcon || skillNameList[index]?.skillId || '',
       materials: getSkillVisibleMaterialEntries(mergedCost),
@@ -698,7 +854,7 @@ function resetPortraitLayoutSettings() {
 }
 
 async function downloadTablePng() {
-  if (!validMatches.value.length || isExportingTable.value) {
+  if (!validMatches.value.length || isExportingTable.value || imagesLoading.value) {
     return
   }
 
@@ -781,6 +937,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopCharacterDataSubscription()
+  icons.value = {}
+  iconDb.close()
   for (const [charId, portrait] of Object.entries(portraits.value)) {
     nextPortraitVersion(charId)
     if (portrait.url) URL.revokeObjectURL(portrait.url)
@@ -808,8 +966,10 @@ onBeforeUnmount(() => {
               <img
                 class="operator-avatar-img operator-avatar-img--bordered"
                 :style="getOperatorAvatarStyle({ size: 68, mobileSize: 40, rarity: match.operator.rarity, bordered: true })"
-                :src="getOperatorAvatarUrl(match.operator.charId)"
+                :src="icons[match.operator.charId]?.src"
                 alt=""
+                @load="handleIconLoad($event, match.operator.charId)"
+                @error="handleIconLoad($event, match.operator.charId)"
               />
               <div>
                 <div class="operator-name">{{ match.operator.name }}</div>
@@ -865,10 +1025,12 @@ onBeforeUnmount(() => {
                         alt=""
                       >
                       <img
-                        v-else-if="row.skillIcon"
+                        v-else-if="icons[row.iconKey]?.src"
                         class="skill-icon-image"
-                        :src="getSkillIconUrl(row.skillIcon)"
+                        :src="icons[row.iconKey].src"
                         alt=""
+                        @load="handleIconLoad($event, row.iconKey)"
+                        @error="handleIconLoad($event, row.iconKey)"
                       >
                       <div v-else class="skill-icon-placeholder"></div>
                     </td>
@@ -939,6 +1101,35 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-for="(match, index) in validMatches" :key="index" class="portrait-control-section">
+          <template v-for="control in iconControls[match.operator.charId]" :key="control.key">
+            <div class="portrait-control-header">
+              <span>{{ control.title }}</span>
+              <button
+                v-if="icons[control.key]?.fileName"
+                type="button"
+                class="portrait-auto-button"
+                :disabled="icons[control.key].busy"
+                @click="restoreDefaultIcon(control)"
+              >
+                恢复默认{{ control.label }}
+              </button>
+            </div>
+            <label class="portrait-upload-button">
+              <span>{{ icons[control.key]?.fileName ? '更换' : '导入' }}{{ control.label }}</span>
+              <input
+                type="file"
+                accept="image/png,image/webp,image/jpeg"
+                :disabled="icons[control.key]?.busy"
+                @change="handleIconUpload($event, control)"
+              >
+            </label>
+            <div
+              class="portrait-status"
+              :class="{ warning: icons[control.key]?.failed || icons[control.key]?.src === '' }"
+            >
+              {{ iconStatusText(control) }}
+            </div>
+          </template>
           <div class="portrait-control-header">
             <span>{{ match.operator.name }}立绘</span>
             <button
@@ -1057,7 +1248,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           class="screenshot-button"
-          :disabled="isExportingTable || !validMatches.length || Object.values(portraits).some(portrait => portrait.loading)"
+          :disabled="isExportingTable || !validMatches.length || imagesLoading"
           @click="downloadTablePng"
         >
           {{ isExportingTable ? '截图中...' : '截图整图' }}
@@ -1575,6 +1766,7 @@ onBeforeUnmount(() => {
 }
 
 .portrait-auto-button {
+  flex-shrink: 0;
   padding: 0;
   border: 0;
   background: transparent;

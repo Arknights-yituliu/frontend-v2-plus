@@ -20,9 +20,9 @@
       "cn": "当前房间干员数量已达上限",
       "en": "This facility is full"
     },
-    "OperatorStationedDifferent": {
-      "cn": "请勿在同一换班表入驻两个同名干员",
-      "en": "Operator already stationed in a different facility"
+    "DuplicateQueueOperator": {
+      "cn": "请勿在同一队列中重复安排同名干员",
+      "en": "This operator is already assigned to the current queue"
     },
     "AutofillDormTip": {
       "cn": "当前宿舍使用 ‘自动补满干员’ 和 “指定干员入驻” ,可能会导致后续宿舍指定干员入驻功能异常!",
@@ -73,8 +73,8 @@
       "en": "Title"
     },
     "ShiftRunTime": {
-      "cn": "当前排班执行时间",
-      "en": "Shift Run Time"
+      "cn": "当前队列执行时间",
+      "en": "Queue Run Time"
     },
     "ScheduleDescription": {
       "cn": "排班表描述",
@@ -93,24 +93,24 @@
       "en": "Shift number"
     },
     "CurrentShift": {
-      "cn": "当前换班表",
-      "en": "Current Shift"
+      "cn": "当前队列",
+      "en": "Current Queue"
     },
     "Shift": {
-      "cn": "换班表#",
-      "en": "Shift #"
+      "cn": "队列",
+      "en": "Queue "
     },
-    "ShiftName": {
-      "cn": "当前换班表名称",
-      "en": "Shift Name"
+    "QueueName": {
+      "cn": "当前队列名称",
+      "en": "Queue Name"
     },
-    "ShiftDescription": {
-      "cn": "当前换班表描述",
-      "en": "Shift Description"
+    "QueueDescription": {
+      "cn": "当前队列描述",
+      "en": "Queue Description"
     },
-    "ShiftDescriptionPost": {
-      "cn": "当前换班表完成后的描述",
-      "en": "Shift Description upon Completion"
+    "QueueDescriptionPost": {
+      "cn": "当前队列完成后的描述",
+      "en": "Queue Description upon Completion"
     },
     "DronesSet": {
       "cn": "无人机设置",
@@ -224,9 +224,9 @@
       "cn": "定时换班",
       "en": "Timed Shift Change"
     },
-    "TimedShiftChangeTip": {
-      "cn": "不选择则按班次顺序执行",
-      "en": "If not selected, it will be executed in shift order"
+    "QueueOrderTip": {
+      "cn": "不选择则按队列顺序执行",
+      "en": "If disabled, queues run in order"
     },
     "OperatorsStationed": {
       "cn": "入驻的干员",
@@ -237,16 +237,20 @@
       "en": "Operators Clipboard"
     },
     "TempPlan": {
-      "cn": "被复制的换班表:",
-      "en": "Shift Clipboard:"
+      "cn": "已复制：",
+      "en": "Copied: "
+    },
+    "QueueNotCopied": {
+      "cn": "尚未复制队列",
+      "en": "No queue copied"
     },
     "CopyPlan": {
-      "cn": "复制换班表",
-      "en": "Copy Plan"
+      "cn": "复制队列",
+      "en": "Copy Queue"
     },
     "PastePlan": {
-      "cn": "粘贴换班表",
-      "en": "Paste Plan"
+      "cn": "粘贴队列",
+      "en": "Paste Queue"
     },
     "Copy": {
       "cn": "复制",

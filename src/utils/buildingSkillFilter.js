@@ -86,6 +86,7 @@ const operatorFilterConditionTable = {
             },
             {
                 label: "buildSkillFilter.Reception",
+                roomType: 'meeting',
                 func: (operator) => {
                     return operator.roomType === 'meeting'
                 }

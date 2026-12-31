@@ -116,7 +116,7 @@
         padding: 2px 8px;
     }
 
-    .room-wrap {
+    .schedule-page .room-wrap {
         display: flex;
         flex-wrap: wrap;
 
@@ -125,7 +125,7 @@
     }
 
 
-    .room-wrap-left {
+    .schedule-page .room-wrap-left {
         display: flex;
         flex-wrap: wrap;
         align-items: flex-end;
@@ -134,7 +134,7 @@
         /*background-color: red;*/
     }
 
-    .room-wrap-center {
+    .schedule-page .room-wrap-center {
         display: flex;
         flex-wrap: wrap;
         justify-content: center;
@@ -142,7 +142,7 @@
         /*background-color: red;*/
     }
 
-    .room-wrap-right {
+    .schedule-page .room-wrap-right {
         display: flex;
         flex-direction: column;
         justify-content: center;
@@ -151,7 +151,7 @@
     }
 
 
-    .room-template {
+    .schedule-page .room-template {
         padding: 4px;
         display: flex;
         justify-content: center;
@@ -173,9 +173,9 @@
        行距被撑成 110 / 105.6；而 .room-wrap-right 是 nowrap 单列、行距正好是
        margin 4+4 = 8。这里把 align-content 钉成 flex-start，三列行距一律 8px。
        注意不能改成 flex-direction:column —— 左列靠 wrap 排三列。 */
-    .room-wrap-left,
-    .room-wrap-center,
-    .room-wrap-right {
+    .schedule-page .room-wrap-left,
+    .schedule-page .room-wrap-center,
+    .schedule-page .room-wrap-right {
         align-content: flex-start;
     }
 
@@ -184,15 +184,6 @@
         width: auto;
         margin: 8px auto;
     }
-
-    .room-operators-skill-description {
-        width: 200px;
-        height: 300px;
-    }
-
-    .room-template:hover {
-    }
-
 
     .copy-btn-wrap {
         padding: 4px;
@@ -212,19 +203,19 @@
         margin-right: 12px;
     }
 
-    .blank {
+    .schedule-page .blank {
         box-shadow: none;
     }
 
 
-    .room-product {
+    .schedule-page .room-product {
         position: absolute;
         top: -80px;
         left: 76px;
         transform: scale(.17);
     }
 
-    .room-name {
+    .schedule-page .room-name {
         width: 100%;
         height: 22px;
         font-size: 16px;
@@ -234,264 +225,172 @@
 
     /* 设施样式 */
 
-    .trading {
+    .schedule-page .trading {
         background-color: #0288d115;
         color: #0288d1;
         width: var(--room-operator-short);
     }
 
-    .manufacture {
+    .schedule-page .manufacture {
         background-color: #ffb50015;
         color: #ffb500;
         width: var(--room-operator-short);
     }
 
-    .power {
+    .schedule-page .power {
         background-color: #43a04715;
         color: #43a047;
         width: var(--room-operator-short);
     }
 
-    .control {
+    .schedule-page .control {
         background-color: #43a04715;
         color: #43a047;
         width: var(--room-operator-long);
     }
 
-    .dormitory {
+    .schedule-page .dormitory {
         background-color: #009fb415;
         color: #009fb4;
         width: var(--room-operator-long);
     }
 
-    .meeting {
+    .schedule-page .meeting {
         background-color: #7e7e7e15;
         color: #7e7e7e;
         width: var(--room-operator-short);
     }
 
-    .processing {
+    .schedule-page .processing {
         background-color: #7e7e7e15;
         color: #7e7e7e;
         width: var(--room-operator-short);
     }
 
-    .hire {
+    .schedule-page .hire {
         background-color: #7e7e7e15;
         color: #7e7e7e;
         width: var(--room-operator-short);
     }
 
-    .training {
+    .schedule-page .training {
         background-color: #7e7e7e15;
         color: #7e7e7e;
         width: var(--room-operator-short);
     }
 
-    .recycle {
+    .schedule-page .recycle {
         background-color: #7e7e7e15;
         color: #7e7e7e;
         width: var(--room-operator-short);
     }
 
-    .trading-selected {
+    .schedule-page .trading-selected {
         background-color: transparent;
         border: 1px solid #0288d1;
     }
 
-    .manufacture-selected {
+    .schedule-page .manufacture-selected {
         background-color: transparent;
         border: 1px solid #ffb500;
     }
 
-    .power-selected {
+    .schedule-page .power-selected {
         background-color: transparent;
         border: 1px solid #43a047;
     }
 
-    .control-selected {
+    .schedule-page .control-selected {
         background-color: transparent;
         border: 1px solid #43a047;
     }
 
-    .dormitory-selected {
+    .schedule-page .dormitory-selected {
         background-color: transparent;
         border: 1px solid #009fb4;
     }
 
-    .meeting-selected {
+    .schedule-page .meeting-selected {
         background-color: transparent;
         border: 1px solid #7e7e7e;
     }
 
-    .processing-selected {
+    .schedule-page .processing-selected {
         background-color: transparent;
         border: 1px solid #7e7e7e;
     }
 
-    .hire-selected {
+    .schedule-page .hire-selected {
         background-color: transparent;
         border: 1px solid #7e7e7e;
     }
 
-    .training-selected {
+    .schedule-page .training-selected {
         background-color: transparent;
         border: 1px solid #7e7e7e;
     }
 
-    .recycle-selected {
+    .schedule-page .recycle-selected {
         background-color: transparent;
         border: 1px solid #7e7e7e;
     }
 
-    .trading,
-    .manufacture,
-    .power,
-    .control,
-    .dormitory,
-    .meeting,
-    .processing,
-    .hire,
-    .training,
-    .recycle {
+    .schedule-page .trading,
+    .schedule-page .manufacture,
+    .schedule-page .power,
+    .schedule-page .control,
+    .schedule-page .dormitory,
+    .schedule-page .meeting,
+    .schedule-page .processing,
+    .schedule-page .hire,
+    .schedule-page .training,
+    .schedule-page .recycle {
+        position: relative;
+        overflow: hidden;
         transition: background-color 0.3s;
     }
 
     /* 悬停时的背景颜色变化 */
 
-    .trading:hover {
+    .schedule-page .trading:hover {
         background-color: #d0e9ff;
     }
 
-    .manufacture:hover {
+    .schedule-page .manufacture:hover {
         background-color: #ffebd0;
     }
 
-    .power:hover {
+    .schedule-page .power:hover {
         background-color: #ceffd3;
     }
 
-    .control:hover {
+    .schedule-page .control:hover {
         background-color: #d8ffdd;
     }
 
-    .dormitory:hover {
+    .schedule-page .dormitory:hover {
         background-color: #d4f1ff;
     }
 
-    .meeting:hover {
+    .schedule-page .meeting:hover {
         background-color: #dedede;
     }
 
-    .processing:hover {
+    .schedule-page .processing:hover {
         background-color: #dedede;
     }
 
-    .hire:hover {
+    .schedule-page .hire:hover {
         background-color: #dedede;
     }
 
-    .training:hover {
+    .schedule-page .training:hover {
         background-color: #dedede;
     }
 
-    .recycle:hover {
+    .schedule-page .recycle:hover {
         background-color: #dedede;
     }
-
-    .trading,
-    .manufacture,
-    .power,
-    .control,
-    .dormitory,
-    .meeting,
-    .processing,
-    .hire,
-    .training,
-    .recycle {
-        position: relative;
-        overflow: hidden;
-    }
-
-    /* 添加外层涟漪效果 */
-
-    :root {
-        --ripple-color: 128, 128, 128;
-    }
-
-    .trading:focus {
-        --ripple-color: 2, 136, 209;
-    }
-
-    .manufacture:focus {
-        --ripple-color: 255, 181, 0;
-    }
-
-    .power:focus,
-    .control:focus {
-        --ripple-color: 67, 160, 71;
-    }
-
-    .dormitory:focus {
-        --ripple-color: 0, 159, 180;
-    }
-
-    .meeting:focus,
-    .processing:focus,
-    .hire:focus,
-    .training:focus,
-    .recycle:focus {
-        --ripple-color: 126, 126, 126;
-    }
-
-    .trading:focus,
-    .manufacture:focus,
-    .power:focus,
-    .control:focus,
-    .dormitory:focus,
-    .meeting:focus,
-    .processing:focus,
-    .hire:focus,
-    .training:focus,
-    .recycle:focus {
-        animation: ripple 1s;
-    }
-
-    @keyframes ripple {
-        0% {
-            box-shadow: 0 0 0 0 rgba(var(--ripple-color), 1);
-        }
-
-        100% {
-            box-shadow: 0 0 0 5px rgba(var(--ripple-color), 0);
-        }
-    }
-
-    /* 添加内层涟漪效果 */
-    /*.trading::after, .manufacture::after, .power::after, .control::after, .dormitory::after, .meeting::after, .processing::after, .hire::after {*/
-    /*    content: "";*/
-    /*    display: block;*/
-    /*    position: absolute;*/
-    /*    width: 100%;*/
-    /*    height: 100%;*/
-    /*    top: 0;*/
-    /*    left: 0;*/
-    /*    pointer-events: none;*/
-    /*    background-image: radial-gradient(circle, #d3d3d3 10%, transparent 15%);*/
-    /*    background-repeat: no-repeat;*/
-    /*    background-position: 50%;*/
-    /*    transform: scale(10, 10);*/
-    /*    opacity: 0;*/
-    /*    transition: transform 0.5s, opacity 1s;*/
-    /*}*/
-
-    /* 点击时激活 */
-    /*.trading:active::after, .manufacture:active::after, .power:active::after, .control:active::after, .dormitory:active::after, .meeting:active::after, .processing:active::after, .hire:active::after {*/
-    /*    transform: scale(0, 0);*/
-    /*    opacity: 0.2;*/
-    /*    transition: 0s;*/
-    /*}*/
-
 
     .show-name {
         height: 70px;

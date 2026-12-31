@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from "vue";
+import { getScheduleQueueName } from "/src/utils/riicScheduleQueueName.js";
 import RiicRecycleOutputDialog from "/src/components/tools/riic/RiicRecycleOutputDialog.vue";
 import battleRecordBackground from "/src/assets/images/riic-schedule-preview/battle-record.png";
 import greenCertificateBackground from "/src/assets/images/riic-schedule-preview/green-certificate.png";
@@ -33,6 +34,10 @@ const props = defineProps({
   shifts: {
     type: Array,
     default: () => [],
+  },
+  shiftHeading: {
+    type: String,
+    default: "班次",
   },
   droneTargetPreviewKeysByState: {
     type: Array,
@@ -360,7 +365,7 @@ const shiftRows = computed(() => {
 
     return {
       index,
-      name: String(shift?.name || `${String.fromCharCode(65 + index)}班`),
+      name: getScheduleQueueName(index, shift.name),
       availableDroneAmount:
         props.calculationMode === "riic-efficiency" &&
         !hasActivePackageDroneSetting(index)
@@ -537,7 +542,7 @@ function updateDroneOrder(index, order) {
       <table class="schedule-resource-table">
         <thead>
           <tr>
-            <th class="schedule-resource-shift-heading" scope="col">班次</th>
+            <th class="schedule-resource-shift-heading" scope="col">{{ shiftHeading }}</th>
             <th
               v-for="column in roomColumns"
               :key="column.key"

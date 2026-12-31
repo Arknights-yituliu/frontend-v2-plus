@@ -1,5 +1,6 @@
 <script setup>
-import { computed, ref } from "vue";
+import { ref } from "vue";
+import { getScheduleQueueName } from "/src/utils/riicScheduleQueueName.js";
 import ItemImage from "/src/components/sprite/ItemImage.vue";
 import RiicRecycleBoostSelect from "/src/components/tools/riic/RiicRecycleBoostSelect.vue";
 
@@ -46,16 +47,6 @@ const props = defineProps({
 });
 
 const exportSettingsOpen = ref(false);
-const displayShifts = computed(() =>
-  props.shifts
-    .map((shift, index) => ({ shift, index }))
-    .sort((left, right) =>
-      String(left.shift?.name || "").localeCompare(
-        String(right.shift?.name || ""),
-        "zh-CN",
-      ),
-    ),
-);
 
 const emit = defineEmits([
   "update:export-info",
@@ -197,54 +188,54 @@ function updateRiicEfficiencySetting(key, event, percent = false) {
 
       <section class="schedule-export-settings-area">
         <header class="schedule-export-area-heading">
-          <strong>班次设置</strong>
+          <strong>队列设置</strong>
         </header>
         <div class="schedule-export-area-content schedule-export-shift-fields">
           <section
-            v-for="entry in displayShifts"
-            :key="entry.shift.id || entry.index"
+            v-for="(shift, index) in shifts"
+            :key="shift.id || index"
             class="schedule-export-module schedule-export-shift-field"
           >
             <header class="schedule-export-module-heading">
-              <strong>{{ entry.shift.name || `班次 ${entry.index + 1}` }}</strong>
-              <span>{{ entry.shift.time }}</span>
+              <strong>{{ getScheduleQueueName(index, shift.name) }}</strong>
+              <span>{{ shift.time }}</span>
             </header>
             <label>
-              <span>班次起始时间</span>
+              <span>队列起始时间</span>
               <input
-                :value="entry.shift.time"
+                :value="shift.time"
                 type="time"
-                @input="updateShift(entry.index, 'time', $event)"
+                @input="updateShift(index, 'time', $event)"
               />
             </label>
             <label>
               <span>换班时间范围起点</span>
               <input
-                :value="entry.shift.periodStart"
+                :value="shift.periodStart"
                 type="time"
-                @input="updateShift(entry.index, 'periodStart', $event)"
+                @input="updateShift(index, 'periodStart', $event)"
               />
             </label>
             <label>
               <span>换班时间范围终点</span>
               <input
-                :value="entry.shift.periodEnd"
+                :value="shift.periodEnd"
                 type="time"
-                @input="updateShift(entry.index, 'periodEnd', $event)"
+                @input="updateShift(index, 'periodEnd', $event)"
               />
             </label>
             <label>
-              <span>班次说明</span>
+              <span>队列说明</span>
               <input
-                :value="entry.shift.description"
-                @input="updateShift(entry.index, 'description', $event)"
+                :value="shift.description"
+                @input="updateShift(index, 'description', $event)"
               />
             </label>
             <label>
               <span>换班后说明</span>
               <input
-                :value="entry.shift.descriptionPost"
-                @input="updateShift(entry.index, 'descriptionPost', $event)"
+                :value="shift.descriptionPost"
+                @input="updateShift(index, 'descriptionPost', $event)"
               />
             </label>
           </section>

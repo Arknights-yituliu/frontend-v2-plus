@@ -1,10 +1,11 @@
+import { getScheduleQueueName } from "../riicScheduleQueueName.js";
+
 function toText(value) {
   return String(value || "").trim();
 }
 
 function formatShiftLabel(shifts, index) {
-  const name = toText(shifts?.[index]?.name);
-  return name || `班段 ${Number(index) + 1}`;
+  return getScheduleQueueName(index, shifts?.[index]?.name).trim();
 }
 
 function getReasonDescription(code) {
