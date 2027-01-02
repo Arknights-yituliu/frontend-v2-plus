@@ -99,6 +99,7 @@ const imagePreviewTitle = ref('')
 const imagePreviewUrl = ref('')
 const isDraftReady = ref(false)
 const isExportingArchive = ref(false)
+const downloadingScript = ref(false)
 const isImportingDraft = ref(false)
 const draftFileInputRef = ref(null)
 const cultivationItemInfoMap = ref(createItemInfoMap(fallbackItemInfo))
@@ -1919,13 +1920,28 @@ function getArchiveFileName(prefix, includeTime = false) {
   return `${prefix}-${timestamp}.zip`
 }
 
+async function downloadScript(platform) {
+  if (downloadingScript.value) return
+  downloadingScript.value = true
+  try {
+    const { buildScriptArchive } = await import('/src/utils/logicalByte/yieldPptScripts.js')
+    const archive = await buildScriptArchive(platform)
+    saveAs(archive, `收益速览PPT组装脚本-${platform}.zip`)
+  } catch (error) {
+    console.error('下载脚本失败', error)
+    ElMessage.error('下载脚本失败，请刷新页面后重试')
+  } finally {
+    downloadingScript.value = false
+  }
+}
+
 function buildMaterialPackageReadme() {
   return [
     '收益速览素材包',
     '',
     '包内包含分页配置、制图素材和本期使用的上传图片。',
-    'PPT 模板与 PowerPoint 生成步骤由本地私有工具独立处理。',
-    'Mac 版组装器自动读取包内活动 KV。缺少的素材请在 PowerPoint 中核对。',
+    '从工作台「下载脚本」选择 Windows 或 macOS。解压脚本包，将专用 PPT 模板和本素材包 ZIP 放在启动文件旁。',
+    'macOS 版自动读取包内活动头图，Windows 版请手动替换。',
     ...rows.value.map(row => [row.label, row.detail, ...row.tasks.map(t => t.label + ' ' + t.status)].join(' · ')),
     ...reviewNotes.value,
     '',
@@ -2553,6 +2569,15 @@ onBeforeUnmount(() => {
             </v-btn>
             <v-btn variant="tonal" :disabled="busy || dataLoading || !summary.rebuild.length" @click="runWorkflow('all')">重新生成自动图</v-btn>
             <v-btn variant="tonal" color="primary" prepend-icon="mdi-download" :disabled="busy || dataLoading" @click="exportMaterialPackage()">下载素材包</v-btn>
+            <v-menu location="bottom end">
+              <template #activator="{ props }">
+                <v-btn v-bind="props" variant="text" append-icon="mdi-chevron-down" :loading="downloadingScript">下载脚本</v-btn>
+              </template>
+              <v-list density="compact" aria-label="下载 PPT 组装脚本">
+                <v-list-item prepend-icon="mdi-microsoft-windows" title="Windows" subtitle="需要桌面版 PowerPoint" @click="downloadScript('Windows')" />
+                <v-list-item prepend-icon="mdi-apple" title="macOS" subtitle="需要 Python 3.9 或更高版本" @click="downloadScript('macOS')" />
+              </v-list>
+            </v-menu>
           </template>
         </div>
       </div>

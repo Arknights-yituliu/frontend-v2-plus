@@ -614,11 +614,11 @@ function Test-MaterialPackageArchive([string]$Path) {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $archive = [System.IO.Compression.ZipFile]::OpenRead($Path)
     try {
-        return $null -ne @(
+        return @(
             $archive.Entries | Where-Object {
                 $_.FullName.TrimStart('/', '\') -eq $ManifestFile
             } | Select-Object -First 1
-        )
+        ).Count -gt 0
     } finally {
         $archive.Dispose()
     }
@@ -648,7 +648,8 @@ if (-not (Test-Path -LiteralPath $issueRoot -PathType Container)) {
 }
 
 $manifestPath = Resolve-IssuePath $ManifestFile 'Manifest file'
-if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf) -and $ManifestFile -eq 'yield-overview-manifest.json') {
+if ($ManifestFile -eq 'yield-overview-manifest.json' -and
+    (-not [string]::IsNullOrWhiteSpace($PackageFile) -or -not (Test-Path -LiteralPath $manifestPath -PathType Leaf))) {
     $packagePath = ''
     if (-not [string]::IsNullOrWhiteSpace($PackageFile)) {
         $packagePath = Resolve-IssuePath $PackageFile 'Material package ZIP'
