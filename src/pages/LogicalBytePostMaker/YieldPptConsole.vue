@@ -1,6 +1,9 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Dexie from 'dexie'
+import { describeTask, summarizeTasks, verifyImage, runCaptures, yieldEvents, matchIssue } from '/src/utils/logicalByte/yieldPptWorkflow.js'
+import operatorReleases from '/public/json/operator_update_time.json'
+import { operatorTableV2 } from '/src/utils/gameData.js'
 import { ElMessage } from 'element-plus'
 import JSZip from 'jszip'
 import { saveAs } from 'file-saver'
@@ -29,7 +32,7 @@ import {
   createYieldOverviewPptCalculator,
 } from '/src/utils/logicalByte/yieldOverviewPptData.js'
 import {
-  subscribeLogicalByteCharacterData,
+  subscribeLogicalByteCharacterData, normalizeLogicalByteCharacterData, saveLogicalByteCharacterData,
 } from '/src/utils/logicalByte/characterData.js'
 import {
   getYieldOverviewAutoPortraitUrl,
@@ -81,21 +84,17 @@ const useActivityAverageStageForMaterialPricing = ref(false)
 const materialHistoryActStage = ref(getInitialMaterialHistoryActStage())
 const materialDataLoading = ref(true)
 const materialDetailCaptureRefs = ref([])
-const exportingMaterialDetailIndex = ref(-1)
 const materialPreviewIndex = ref(-1)
 const materialCurveCaptureRefs = ref([])
-const exportingMaterialCurveIndex = ref(-1)
 const materialCurvePreviewIndex = ref(-1)
-const exportingMaterialRerunIndex = ref(-1)
 const materialRerunPreviewIndex = ref(-1)
 const materialIconCaptureRefs = ref([])
 const materialRerunCaptureRefs = ref([])
 const packs = ref([])
 const packDataLoading = ref(false)
-const packDataLoadedAt = ref(Date.now())
 const packCaptureRefs = ref(new Map())
-const exportingPackPageId = ref('')
 const packPreviewPageId = ref('')
+const previewAsset = ref(null)
 const imagePreviewTitle = ref('')
 const imagePreviewUrl = ref('')
 const isDraftReady = ref(false)
@@ -110,12 +109,10 @@ const cultivationPortraitUrls = ref(new Map())
 const cultivationPagePortraitUrls = ref(new Map())
 const cultivationPortraitMissingPageIds = ref(new Set())
 const hideCultivationSkillIconColumn = ref(false)
-const exportingCultivationPageId = ref('')
 const cultivationPreviewPageId = ref('')
 const activityStoreList = ref([])
 const activityStoreLoading = ref(false)
 const activityStoreCaptureRefs = ref(new Map())
-const exportingActivityStoreIndex = ref(-1)
 const activityStorePreviewOpen = ref(false)
 let imagePreviewObjectUrl = ''
 let draftSaveTimer = null
@@ -215,61 +212,332 @@ const imagePreviewOpen = computed({
 })
 const cultivationOperatorOptions = computed(() => cultivationCalculator.value.getOperatorOptions())
 const selectedActivityStore = computed(() => {
-  return activityStoreList.value.find(item => item.id === activityStore.value.sourceId) || null
+  const { sourceId, sourceName } = activityStore.value
+  return activityStoreList.value.find(item => sourceName ? item.actName === sourceName : item.id === sourceId) || null
 })
 const activityStoreExportWidth = computed(() => activityStore.value.columnLimit * 186)
 const activityStoreExportStyle = computed(() => ({
   width: `${activityStoreExportWidth.value}px`,
   maxWidth: `${activityStoreExportWidth.value}px`,
 }))
-const materialPackageStatusItems = computed(() => {
-  const createStatusItem = (key, label, assets) => {
-    const missing = assets
-      .filter(item => !hasAsset(item.asset))
-      .map(item => item.label)
+const imageInput = ref(null)
+const uploadTarget = ref(null)
+function chooseImage(asset) {
+  uploadTarget.value = asset
+  imageInput.value.click()
+}
 
-    return {
-      key,
-      label,
-      ready: missing.length === 0,
-      text: missing.length === 0
-        ? `${label}：素材已就绪`
-        : `${label}：待补 ${missing.join('、')}`,
-    }
+const kvInput = ref(null)
+const kv = ref(createImageAsset({ path: `${ASSET_FOLDER_NAME}/activity-kv.png` }))
+const characterInput = ref(null)
+const batchOperators = ref([])
+const eventKey = ref('')
+const checking = ref(false)
+const progress = ref('')
+const stopRequested = ref(false)
+const errors = ref([])
+const usingSnapshot = ref(false)
+const usingFallbackValues = ref(false)
+const busy = computed(() => checking.value || Boolean(progress.value) || isExportingArchive.value
+  || isSaving.value || isLoadingManifest.value || isImportingDraft.value)
+const dataLoading = computed(() => !isDraftReady.value || materialDataLoading.value
+  || packDataLoading.value || cultivationDataLoading.value || activityStoreLoading.value)
+const stageInfo = ref([])
+const eventOptions = computed(() => yieldEvents(materialHistoryActStage.value, stageInfo.value, itemSeries))
+const currentEvent = computed(() => eventOptions.value.find(event => event.key === eventKey.value))
+
+function fillEvent(key) {
+  const event = eventOptions.value.find(item => item.key === key)
+  if (!event || event.key === eventKey.value) return
+  const { operatorIds, pages, store } = matchIssue(
+    event, cultivationOperatorOptions.value, operatorReleases, packs.value, activityStoreList.value,
+  )
+  const hasWork = getAllAssets().some(hasAsset)
+    || materials.value.some(m => hasMaterialAverageStageOverride(m) || m.rerunEventKey)
+    || packPages.value.some(page => page.caption)
+    || cultivationPages.value.some(page => page.caption)
+    || (!eventKey.value && (materials.value.some(m => m.seriesId || m.title)
+      || activityStore.value.sourceId || getConfiguredPackPages().length || getConfiguredCultivationPages().length))
+  if (hasWork && !window.confirm(`切换到「${event.name}」将替换当前清单和图片，继续吗？`)) return
+
+  eventKey.value = event.key
+  materials.value = Array.from({ length: Math.max(2, Math.min(3, event.ids.length)) }, (_, i) => {
+    const id = event.ids[i] || ''
+    const material = createMaterial(i + 1)
+    material.seriesId = id
+    selectMaterialSeries(material)
+    return material
+  })
+  activityStore.value = createActivityStore()
+  if (store) selectActivityStoreSource(store.id)
+  else activityStore.value.title = event.name
+  packPages.value = pages.length ? pages.map((ids, i) => ({
+    ...createPackPage(i + 1), selectedPackIds: ids,
+  })) : [createPackPage(1)]
+
+  for (const page of cultivationPages.value) {
+    clearCultivationPagePortraitUrl(page.id)
+    setCultivationPortraitMissing(page.id, false)
   }
+  cultivationPages.value = [createCultivationPage(1)]
+  addOperators(operatorIds)
+  resetAsset(kv.value)
+  uploadTarget.value = null
+  errors.value = []
+}
 
-  return [
-    ...materials.value.map((material, index) => createStatusItem(
-      `material-${index}`,
-      material.title || `材料 ${index + 1}`,
-      [
-        { label: '详情图', asset: material.detail },
-        { label: '需求曲线', asset: material.curve },
-      ],
-    )),
-    createStatusItem('activity-store', '活动商店', [{ label: '商店图', asset: activityStore.value.image }]),
-    ...packPages.value.map((page, index) => createStatusItem(
-      `pack-${page.id || index}`,
-      page.title || `礼包第 ${index + 1} 页`,
-      [{ label: '分页图', asset: page.image }],
-    )),
-    ...cultivationPages.value.map((page, index) => createStatusItem(
-      `cultivation-${page.id || index}`,
-      `培养成本第 ${index + 1} 页`,
-      [{ label: '分页图', asset: page.image }],
-    )),
-  ]
+function fillMissingStore() {
+  const event = currentEvent.value
+  if (!event || activityStore.value.sourceId || hasAsset(activityStore.value.image)
+    || activityStore.value.title !== event.name) return
+  const { store } = matchIssue(event, [], {}, [], activityStoreList.value)
+  if (store) selectActivityStoreSource(store.id)
+}
+
+
+function renumberMaterials() {
+  materials.value.forEach((material, index) => {
+    for (const kind of ['detail', 'curve', 'icon', 'rerun']) {
+      renameAssetIndex(material[kind], `material-${index + 1}-${kind}`)
+    }
+  })
+}
+
+function addOperators(ids) {
+  for (const id of ids) {
+    if (cultivationPages.value.some(page => page.operatorId === id)) continue
+    let page = cultivationPages.value.find(p => !p.operatorId && !p.operatorNames && !p.caption && !hasAsset(p.image) && !hasAsset(p.portrait))
+    if (!page) {
+      addCultivationPage()
+      page = cultivationPages.value.at(-1)
+    }
+    page.operatorId = id
+    selectCultivationOperator(page)
+  }
+  batchOperators.value = []
+}
+
+async function importCharacters(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  try {
+    const data = normalizeLogicalByteCharacterData(JSON.parse(await file.text()), operatorTableV2)
+    const count = Object.keys(data.operatorCostTable).length
+    if (!count) throw new Error('未找到干员养成数据，请选择 character_table.json')
+    if (!window.confirm(`读取到 ${count} 名干员。将替换本浏览器制图工具共享的本地干员数据，继续吗？`)) return
+    saveLogicalByteCharacterData(data)
+    ElMessage.success(`已载入 ${count} 名干员`)
+  } catch (error) {
+    ElMessage.error(error.message)
+  }
+}
+
+const transparent = {
+  onclone: (_, target) => target.style.setProperty('background', 'transparent', 'important'),
+}
+
+// Both the status panel and the renderer use the same ordered list of output files.
+const rows = computed(() => {
+  const list = []
+  function row(id, label, detail) {
+    const entry = { id, label, detail, notes: [], tasks: [] }
+    list.push(entry)
+    return entry
+  }
+  function add(entry, label, asset, inputs, target, blocked, options = {}) {
+    const name = `${entry.label} · ${label}`
+    entry.tasks.push(describeTask({ label, name, asset, inputs, target, blocked, ...options }))
+  }
+  materials.value.forEach((m, i) => {
+    const id = m.seriesId
+    const rerun = materialReruns.value[i]
+    const stageRows = getMaterialStageRows(m)
+    const demand = getMaterialDemandSummary(i)
+    const code = currentEvent.value?.codes[currentEvent.value.ids.indexOf(id)]
+    const entry = row(`material-${i}`, `材料 ${i + 1} · ${m.title || getMaterialOption(id)?.name || '未选择'}`,
+      [getMaterialOption(id)?.name !== m.title && getMaterialOption(id)?.name,
+        code || stageRows.slice(0, 3).map(stage => stage.stageCode).join('、'), rerun && `复刻 ${rerun.name}`].filter(Boolean).join(' / '))
+    if (!id) entry.notes.push('请选择材料')
+    if (id && materials.value.findIndex(item => item.seriesId === id) !== i) entry.notes.push('材料重复')
+    if (id && !m.title) entry.notes.push('标题为空')
+    if (id && !rerun && !m.rerun.file) entry.notes.push('无复刻条')
+    if (id && !getMaterialAverageStage(m)?.stageEfficiency) entry.notes.push('请核对 SS 平均收益')
+    const missing = !id && '请选择材料'
+    add(entry, '详情图', m.detail, [id, m.averageStage, stageRows], () => materialDetailCaptureRefs.value[i],
+      missing || (!stageRows.some(stage => stage.stageEfficiency != null) && '暂无有效关卡数据'), { canvas: { backgroundColor: '#fff' } })
+    add(entry, '需求曲线', m.curve, [id, m.title, demand?.monthlyDemand], () => materialCurveCaptureRefs.value[i], !demand && '请选择材料')
+    add(entry, '图标', m.icon, id, () => materialIconCaptureRefs.value[i], !demand && '请选择材料', { supplemental: true })
+    add(entry, '复刻条', m.rerun, [id, rerun], () => materialRerunCaptureRefs.value[i],
+      !rerun && '无匹配活动，可手动上传', { optional: !rerun, supplemental: true })
+  })
+  const store = activityStore.value
+  const source = selectedActivityStore.value
+  const storeRow = row('activity-store', '活动商店', source?.actName || store.title)
+  if (store.sourceId && !source) storeRow.notes.push('原商店已下架，请核对存图或重选')
+  if (source && store.title !== source.actName) storeRow.notes.push(`标题为「${store.title}」，请核对`)
+  add(storeRow, '商店图', store.image, [store.sourceName || store.sourceId, store.columnLimit], () => activityStoreCaptureRefs.value.get(source?.id),
+    !source?.actStoreFormat.some(area => area.length) && '请选择有效商店或上传商店图', { canvas: transparent })
+  packPages.value.forEach((page, i) => {
+    if (!page.selectedPackIds.length && !page.image.file) return
+    const selected = getSelectedPacks(page)
+    const names = page.selectedPackIds.map(id => {
+      const pack = selected.find(p => getPackId(p.id) === id)
+      return pack ? getPackLabel(pack) : `未匹配 ${id}`
+    })
+    const entry = row(`pack-${i}`, `礼包 ${i + 1} · ${page.title || '未命名'}`, names.join('、') || '未选择礼包')
+    const missing = selected.length !== page.selectedPackIds.length
+    if (missing) entry.notes.push('部分礼包已下架，请核对')
+    add(entry, '礼包图', page.image, [page.selectedPackIds, getPackColumnMap(page)], () => packCaptureRefs.value.get(page.id),
+      missing ? '重新选择已下架的礼包' : !selected.length && '请选择礼包或上传图片', { group: 'pack', canvas: { ...transparent, scale: 4 } })
+  })
+  cultivationPages.value.forEach((page, i) => {
+    const operator = getCultivationOperator(page)
+    const portrait = page.portrait.file
+    if (!page.operatorId && !page.operatorNames && !page.image.file) return
+    const entry = row(`cultivation-${i}`, `培养 ${i + 1} · ${operator?.name || page.operatorNames || '未选择'}`,
+      operator ? `${operator.rarity} 星 · ${portrait?.name || (isCultivationPortraitMissing(page) ? '缺少立绘' : cultivationPortraitUrls.value.has(page.operatorId) ? '本地立绘' : '自动立绘')}` : '')
+    if (page.operatorId && !operator) entry.notes.push('干员未匹配，可导入角色数据')
+    if (isCultivationPortraitMissing(page)) entry.notes.push('立绘加载失败，建议上传')
+    add(entry, '培养图', page.image, [page.operatorId, operator?.rows, hideCultivationSkillIconColumn.value, portrait?.name, portrait?.size],
+      () => cultivationCaptureRefs.value.get(page.id), !operator && '请选择干员或上传图片',
+      { canvas: { scale: 3 }, prepare: () => loadCultivationPortrait(page.operatorId) })
+  })
+  if (kv.value.file) {
+    const visual = row('activity-kv', '左下角活动头图', '')
+    add(visual, '头图', kv.value, null, null, '', { optional: true })
+  }
+  return list
 })
-const canExportMaterialPackage = computed(() => !isExportingArchive.value)
+const summary = computed(() => summarizeTasks(rows.value))
+const reviewNotes = computed(() => [
+  ...summary.value.notes,
+  ...(usingSnapshot.value ? ['关卡数据读取失败，当前使用内置快照'] : []),
+  ...(usingFallbackValues.value ? ['材料价值读取失败，培养成本使用内置值'] : []),
+  ...(!kv.value.file ? ['未上传左下角活动头图'] : []),
+  ...(materials.value.length === 2 ? ['当前只有两组材料，请核对 PPT 中第三组模板页'] : []),
+  ...(!getConfiguredPackPages().length ? ['未配置礼包页，请核对 PPT 中的模板页'] : []),
+  ...(!getConfiguredCultivationPages().length ? ['未配置培养页，请核对 PPT 中的模板页'] : []),
+])
+
+// Imported packages did not record generation settings. Preserve those images as originals.
+function rememberOriginals() {
+  for (const { asset, signature } of summary.value.tasks) {
+    if (asset.file && !asset.signature) asset.signature = signature
+  }
+}
+
+function goTo(id) {
+  const element = document.getElementById(id)
+  element?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  element?.focus({ preventScroll: true })
+}
+
+async function checkFiles() {
+  checking.value = true
+  try {
+    for (const task of summary.value.tasks) {
+      const asset = task.asset
+      if (!asset.file) continue
+      try {
+        await verifyImage(asset.file)
+        asset.invalid = ''
+      } catch (error) {
+        asset.invalid = error.message
+      }
+    }
+  } finally {
+    checking.value = false
+  }
+}
+
+async function captureTask(task) {
+  await task.prepare?.()
+  await nextTick()
+  await document.fonts?.ready
+  const target = task.target()
+  if (!target?.offsetWidth || !target.offsetHeight) throw new Error('预览未就绪')
+  const name = task.asset.path.split('/').pop().replace(/\.[^.]+$/, '.png')
+  const file = await capturePngAsset(target, name, task.canvas)
+  if (!file) throw new Error('图片未生成')
+  const current = summary.value.tasks.find(item => item.asset === task.asset)
+  if (current?.signature !== task.signature) throw new Error('配置有变化，请重新生成')
+  Object.assign(task.asset, {
+    file, saved: false, origin: 'generated', signature: task.signature, invalid: '',
+    path: `${ASSET_FOLDER_NAME}/${name}`,
+  })
+}
+
+async function runWorkflow(mode, single) {
+  if (busy.value) return
+  if (dataLoading.value) return ElMessage.info('正在读取数据，请稍后再试')
+  stopRequested.value = false
+  errors.value = []
+  try {
+    if (single) {
+      const task = summary.value.tasks.find(item => item.asset === single)
+      if (!task || task.blocked) return ElMessage.warning(task?.blocked || '无法生成')
+      if (task.protectedFile && !window.confirm('生成新图将替换这张上传或导入的原图，继续吗？')) return
+      await generateTasks([task])
+    } else {
+      await checkFiles()
+      if (mode === 'check') {
+        await nextTick()
+        const issue = rows.value.find(row => row.tasks.some(t => !t.ready && !t.optional && !t.canGenerate))
+        if (issue) document.getElementById(issue.id === 'activity-kv' ? issue.id : 'check-' + issue.id)?.focus()
+        return
+      }
+      const tasks = mode === 'missing' ? summary.value.missing : summary.value.rebuild
+      await generateTasks(mode === 'packs' ? tasks.filter(t => t.group === 'pack') : tasks)
+    }
+    await saveDraft()
+  } catch (error) {
+    errors.value = [error.message]
+  } finally {
+    progress.value = ''
+  }
+}
+
+async function generateTasks(tasks) {
+  if (!tasks.length) return
+  const outcome = await runCaptures(tasks, captureTask, (task, i, count) => {
+    progress.value = `正在生成 ${i}/${count} · ${task.name}`
+  }, () => stopRequested.value)
+  errors.value = outcome.errors
+  if (outcome.errors.length) ElMessage.warning(outcome.errors[0])
+  else if (tasks.length === 1) ElMessage.success(tasks[0].name + '已生成')
+}
+
+async function confirmPackage() {
+  await checkFiles()
+  const { pending, tasks } = summary.value
+  const invalid = tasks.filter(task => task.asset.invalid)
+  if (invalid.length) {
+    ElMessage.error('请先替换无法读取的图片：' + invalid.map(task => task.name).join('、'))
+    return false
+  }
+  if (!pending.length) return true
+  return window.confirm('以下图片缺失或有变动，仍要导出吗？\n' + pending.map(t => t.name).join('\n'))
+}
+
+async function ensureMaterialSupplementalImages() {
+  await nextTick()
+  for (const task of summary.value.missing.filter(item => item.supplemental)) {
+    await captureTask(task)
+  }
+}
+
+
 const canSave = computed(() => {
   return Boolean(issueDirectoryHandle.value)
     && !isSaving.value
 })
 
 watch(
-  [materials, activityStore, packPages, cultivationPages, hideCultivationSkillIconColumn],
+  [materials, activityStore, packPages, cultivationPages, hideCultivationSkillIconColumn, kv, eventKey],
   () => {
-    if (isDraftReady.value) {
+    if (isDraftReady.value && !busy.value) {
+      errors.value = []
       scheduleDraftSave()
     }
   },
@@ -290,6 +558,7 @@ function createImageAsset({ title = '', path = '', storageKey = createDraftKey('
     path,
     storageKey,
     file: null,
+    signature: null, origin: '', invalid: '',
     saved: false,
   }
 }
@@ -298,6 +567,7 @@ function createActivityStore() {
   const activityStore = {
     title: '活动商店',
     sourceId: '',
+    sourceName: '',
     columnLimit: 7,
     image: createImageAsset({
       path: `${ASSET_FOLDER_NAME}/activity-store.png`,
@@ -420,20 +690,9 @@ function resolveMaterialSeriesId(seriesId, title) {
 }
 
 function selectMaterialSeries(material) {
-  const option = getMaterialOption(material.seriesId)
-  if (!option) {
-    material.rerunEventKey = ''
-    material.averageStage = createMaterialAverageStage()
-    resetAsset(material.icon)
-    resetAsset(material.rerun)
-    return
-  }
-
-  material.title = option.name
+  material.title = getMaterialOption(material.seriesId)?.name || ''
   material.rerunEventKey = ''
   material.averageStage = createMaterialAverageStage()
-  resetAsset(material.icon)
-  resetAsset(material.rerun)
 }
 
 function getAutomaticMaterialAverageStage(material) {
@@ -666,10 +925,6 @@ function getMaterialRerun(material) {
     : null
 }
 
-function selectMaterialRerun(material) {
-  resetAsset(material.rerun)
-}
-
 function getMaterialChartTitle(material) {
   return `${material?.title || '\u6750\u6599'}\u8fd1\u4e00\u5e74\u9700\u6c42\u91cf`
 }
@@ -753,7 +1008,7 @@ async function capturePngAsset(target, fileName, options = {}) {
     backgroundColor: null,
     scale: 2,
     useCORS: true,
-    allowTaint: true,
+    allowTaint: false,
     logging: false,
     ...options,
   })
@@ -763,45 +1018,6 @@ async function capturePngAsset(target, fileName, options = {}) {
   }
 
   return new File([blob], fileName, { type: 'image/png' })
-}
-
-async function ensureMaterialSupplementalImages() {
-  const tasks = []
-
-  materials.value.forEach((material, index) => {
-    const summary = getMaterialDemandSummary(index)
-    if (summary && !hasAsset(material.icon)) {
-      tasks.push({
-        asset: material.icon,
-        target: materialIconCaptureRefs.value[index],
-        fileName: `material-${index + 1}-icon.png`,
-      })
-    }
-
-    if (materialReruns.value[index] && !hasAsset(material.rerun)) {
-      tasks.push({
-        asset: material.rerun,
-        target: materialRerunCaptureRefs.value[index],
-        fileName: `material-${index + 1}-rerun.png`,
-      })
-    }
-  })
-
-  if (tasks.length === 0) {
-    return
-  }
-
-  await nextTick()
-  await document.fonts?.ready
-  for (const task of tasks) {
-    const file = await capturePngAsset(task.target, task.fileName)
-    if (!file) {
-      continue
-    }
-    task.asset.file = file
-    task.asset.path = `${ASSET_FOLDER_NAME}/${task.fileName}`
-    task.asset.saved = false
-  }
 }
 
 function openMaterialPreview(index) {
@@ -835,7 +1051,9 @@ function openMaterialRerunPreview(index) {
 async function refreshMaterialStageData() {
   try {
     materialDataLoading.value = true
+    usingSnapshot.value = false
     const stageConfig = getStageConfig()
+    stageInfo.value = await itemCache.getStageInfoCache()
     const result = await getStageData(stageConfig)
     useActivityAverageStageForMaterialPricing.value = !!stageConfig.useActivityAverageStage
     if (!useActivityAverageStageForMaterialPricing.value) {
@@ -849,147 +1067,15 @@ async function refreshMaterialStageData() {
       materialStageGroups.value = [...result.recommendedStage]
         .sort((a, b) => String(a.itemSeriesId).localeCompare(String(b.itemSeriesId)))
     }
-    if (Array.isArray(result?.historyActStage) && result.historyActStage.length > 0) {
+    if (Array.isArray(result?.historyActStage)) {
       materialHistoryActStage.value = [...result.historyActStage]
         .sort((a, b) => getTimestamp(b?.endTime) - getTimestamp(a?.endTime))
     }
   } catch (error) {
+    usingSnapshot.value = true
     console.warn('读取材料关卡数据失败，已保留内置快照', error)
   } finally {
     materialDataLoading.value = false
-  }
-}
-
-async function generateMaterialDetailImage(material, index) {
-  if (exportingMaterialDetailIndex.value !== -1) {
-    return
-  }
-
-  if (!material.seriesId) {
-    ElMessage.warning('请先选择材料')
-    return
-  }
-
-  if (getMaterialStageRows(material).length === 0) {
-    ElMessage.warning('该材料暂无可用关卡数据')
-    return
-  }
-
-  const target = materialDetailCaptureRefs.value[index]
-  if (!target) {
-    ElMessage.error('材料详情图尚未准备完成')
-    return
-  }
-
-  try {
-    exportingMaterialDetailIndex.value = index
-    await nextTick()
-    await document.fonts?.ready
-
-    const { default: html2canvas } = await import('html2canvas')
-    const canvas = await html2canvas(target, {
-      backgroundColor: '#ffffff',
-      scale: 2,
-      useCORS: true,
-      allowTaint: true,
-      logging: false,
-    })
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
-    if (!blob) {
-      throw new Error('无法生成 PNG 图片')
-    }
-
-    const fileName = `material-${index + 1}-detail.png`
-    material.detail.file = new File([blob], fileName, { type: 'image/png' })
-    material.detail.path = `${ASSET_FOLDER_NAME}/${fileName}`
-    material.detail.saved = false
-    ElMessage.success(`${material.title || '材料'}详情图已生成`)
-  } catch (error) {
-    console.error('生成材料详情图失败:', error)
-    ElMessage.error(error?.message || '生成材料详情图失败')
-  } finally {
-    exportingMaterialDetailIndex.value = -1
-  }
-}
-
-async function generateMaterialCurveImage(material, index) {
-  if (exportingMaterialCurveIndex.value !== -1) {
-    return
-  }
-
-  const summary = getMaterialDemandSummary(index)
-  if (!summary) {
-    ElMessage.warning('请先选择材料')
-    return
-  }
-
-  const target = materialCurveCaptureRefs.value[index]
-  if (!target) {
-    ElMessage.error('材料需求曲线尚未准备完成')
-    return
-  }
-
-  try {
-    exportingMaterialCurveIndex.value = index
-    await nextTick()
-    await document.fonts?.ready
-
-    const { default: html2canvas } = await import('html2canvas')
-    const canvas = await html2canvas(target, {
-      backgroundColor: null,
-      scale: 2,
-      logging: false,
-    })
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
-    if (!blob) {
-      throw new Error('无法生成 PNG 图片')
-    }
-
-    const fileName = `material-${index + 1}-curve.png`
-    material.curve.file = new File([blob], fileName, { type: 'image/png' })
-    material.curve.path = `${ASSET_FOLDER_NAME}/${fileName}`
-    material.curve.saved = false
-    ElMessage.success(`${material.title || '材料'}需求曲线已生成`)
-  } catch (error) {
-    console.error('生成材料需求曲线失败', error)
-    ElMessage.error(error?.message || '生成材料需求曲线失败')
-  } finally {
-    exportingMaterialCurveIndex.value = -1
-  }
-}
-
-async function generateMaterialRerunImage(material, index) {
-  if (exportingMaterialRerunIndex.value !== -1) {
-    return
-  }
-
-  if (!materialReruns.value[index]) {
-    ElMessage.warning('请先选择复刻活动，或刷新材料关卡数据后再试')
-    return
-  }
-
-  const target = materialRerunCaptureRefs.value[index]
-  if (!target) {
-    ElMessage.error('复刻条尚未准备完成')
-    return
-  }
-
-  try {
-    exportingMaterialRerunIndex.value = index
-    const file = await capturePngAsset(target, `material-${index + 1}-rerun.png`)
-    if (!file) {
-      return
-    }
-
-    material.rerun.file = file
-    material.rerun.path = `${ASSET_FOLDER_NAME}/material-${index + 1}-rerun.png`
-    material.rerun.saved = false
-    ElMessage.success(`${material.title || '材料'}复刻条已生成`)
-  } catch (error) {
-    console.error('生成材料复刻条失败:', error)
-    ElMessage.error(error?.message || '生成材料复刻条失败')
-  } finally {
-    exportingMaterialRerunIndex.value = -1
   }
 }
 
@@ -1005,16 +1091,6 @@ async function loadPacks({ notify = false } = {}) {
     packs.value = packInfoList
       .map(pack => buildPackPresentation(pack, itemValueMap))
       .sort((left, right) => getTimestamp(right.start) - getTimestamp(left.start))
-    packDataLoadedAt.value = Date.now()
-
-    const validPackIds = new Set(packs.value.map(pack => getPackId(pack.id)))
-    for (const page of packPages.value) {
-      page.selectedPackIds = page.selectedPackIds.filter(packId => validPackIds.has(packId))
-      page.packColumns = Object.fromEntries(
-        Object.entries(normalizePackColumns(page.packColumns))
-          .filter(([packId]) => validPackIds.has(packId)),
-      )
-    }
 
     if (notify) {
       ElMessage.success('礼包数据已刷新')
@@ -1043,7 +1119,9 @@ async function loadActivityStores({ notify = false } = {}) {
       actStoreFormat: formatActivityStore(activity.actStore, itemValueMap),
     }))
 
+    if (selectedActivityStore.value) activityStore.value.sourceId = selectedActivityStore.value.id
     if (notify) {
+      fillMissingStore()
       ElMessage.success('活动商店数据已刷新')
     }
   } catch (error) {
@@ -1094,14 +1172,12 @@ function setActivityStoreCaptureRef(sourceId, element) {
   }
 }
 
-function selectActivityStoreSource() {
-  if (!selectedActivityStore.value) {
-    return
-  }
-
-  if (!activityStore.value.title.trim() || activityStore.value.title === '活动商店') {
-    activityStore.value.title = selectedActivityStore.value.actName || '活动商店'
-  }
+function selectActivityStoreSource(id) {
+  const store = activityStore.value
+  store.sourceId = id ?? ''
+  const activity = activityStoreList.value.find(item => item.id === store.sourceId)
+  store.sourceName = activity?.actName || ''
+  store.title = store.sourceName || '活动商店'
 }
 
 function openActivityStorePreview() {
@@ -1112,55 +1188,6 @@ function openActivityStorePreview() {
   activityStorePreviewOpen.value = true
 }
 
-async function generateActivityStoreImage() {
-  const activity = selectedActivityStore.value
-  if (!activity || exportingActivityStoreIndex.value !== -1) {
-    if (!activity) {
-      ElMessage.warning('请先选择活动商店')
-    }
-    return
-  }
-
-  const target = activityStoreCaptureRefs.value.get(activity.id)
-  if (!target) {
-    ElMessage.error('活动商店预览尚未准备完成')
-    return
-  }
-
-  try {
-    exportingActivityStoreIndex.value = Number(activity.id)
-    await nextTick()
-    await document.fonts?.ready
-    await waitForImages(target)
-
-    const { default: html2canvas } = await import('html2canvas')
-    const canvas = await html2canvas(target, {
-      backgroundColor: null,
-      scale: 2,
-      useCORS: true,
-      allowTaint: true,
-      logging: false,
-      onclone: (_, clonedTarget) => {
-        clonedTarget.style.setProperty('background', 'transparent', 'important')
-      },
-    })
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
-    if (!blob) {
-      throw new Error('无法生成 PNG 图片')
-    }
-
-    activityStore.value.image.file = new File([blob], 'activity-store.png', { type: 'image/png' })
-    activityStore.value.image.path = `${ASSET_FOLDER_NAME}/activity-store.png`
-    activityStore.value.image.saved = false
-    ElMessage.success('活动商店图已生成')
-  } catch (error) {
-    console.error('生成活动商店图失败:', error)
-    ElMessage.error(error?.message || '生成活动商店图失败')
-  } finally {
-    exportingActivityStoreIndex.value = -1
-  }
-}
-
 async function refreshCultivationData() {
   if (cultivationDataLoading.value) {
     return
@@ -1168,9 +1195,11 @@ async function refreshCultivationData() {
 
   try {
     cultivationDataLoading.value = true
+    usingFallbackValues.value = false
     const itemList = await itemCache.getItemValueCacheByConfig(getStageConfig())
     cultivationItemInfoMap.value = createItemInfoMap(itemList)
   } catch (error) {
+    usingFallbackValues.value = true
     console.warn('读取培养成本数据失败，已使用内置材料价值:', error)
     cultivationItemInfoMap.value = createItemInfoMap(fallbackItemInfo)
   } finally {
@@ -1266,7 +1295,9 @@ function selectCultivationOperator(page) {
 }
 
 function selectCultivationPortrait(page, event) {
+  const previous = page.portrait.file
   selectAsset(page.portrait, event)
+  if (page.image.file && previous !== page.portrait.file) page.image.signature = 'portrait-changed'
   void refreshCultivationPagePortrait(page)
 }
 
@@ -1331,7 +1362,7 @@ function releaseCultivationPortraits() {
 
 function syncCultivationOperatorName(page) {
   const operator = getCultivationOperator(page)
-  page.operatorNames = operator?.name || ''
+  if (operator || !page.operatorId) page.operatorNames = operator?.name || ''
   if (operator) {
     void loadCultivationPortrait(operator.charId)
   }
@@ -1352,55 +1383,6 @@ function openCultivationPreview(page) {
     return
   }
   cultivationPreviewPageId.value = page.id
-}
-
-async function generateCultivationPageImage(page, index) {
-  const operator = getCultivationOperator(page)
-  if (exportingCultivationPageId.value || !operator) {
-    if (!operator) {
-      ElMessage.warning('请先选择干员')
-    }
-    return
-  }
-
-  const target = cultivationCaptureRefs.value.get(page.id)
-  if (!target) {
-    ElMessage.error('培养成本预览尚未准备完成')
-    return
-  }
-
-  try {
-    exportingCultivationPageId.value = page.id
-    await loadCultivationPortrait(operator.charId)
-    await nextTick()
-    await document.fonts?.ready
-    await waitForImages(target)
-
-    const { default: html2canvas } = await import('html2canvas')
-    const canvas = await html2canvas(target, {
-      backgroundColor: null,
-      scale: 3,
-      useCORS: true,
-      allowTaint: false,
-      logging: false,
-    })
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
-    if (!blob) {
-      throw new Error('无法生成 PNG 图片')
-    }
-
-    const fileName = `cultivation-${index + 1}.png`
-    page.image.file = new File([blob], fileName, { type: 'image/png' })
-    page.image.path = `${ASSET_FOLDER_NAME}/${fileName}`
-    page.image.saved = false
-    syncCultivationOperatorName(page)
-    ElMessage.success('培养成本分页图已生成')
-  } catch (error) {
-    console.error('生成培养成本分页图失败:', error)
-    ElMessage.error(error?.message || '生成培养成本分页图失败')
-  } finally {
-    exportingCultivationPageId.value = ''
-  }
 }
 
 function buildPackPresentation(pack, itemValueMap) {
@@ -1516,67 +1498,20 @@ function openPackPreview(page) {
   packPreviewPageId.value = page.id
 }
 
-async function generatePackPageImage(page, index) {
-  if (exportingPackPageId.value || getSelectedPacks(page).length === 0) {
-    if (getSelectedPacks(page).length === 0) {
-      ElMessage.warning('请先选择礼包')
-    }
-    return
-  }
-
-  const target = packCaptureRefs.value.get(page.id)
-  if (!target) {
-    ElMessage.error('礼包分页图尚未准备完成')
-    return
-  }
-
-  try {
-    exportingPackPageId.value = page.id
-    await nextTick()
-    await document.fonts?.ready
-    await waitForImages(target)
-
-    const { default: html2canvas } = await import('html2canvas')
-    const canvas = await html2canvas(target, {
-      backgroundColor: null,
-      scale: 4,
-      useCORS: true,
-      allowTaint: false,
-      logging: false,
-      onclone: (_, clonedTarget) => {
-        clonedTarget.style.setProperty('background', 'transparent', 'important')
-      },
-    })
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
-    if (!blob) {
-      throw new Error('无法生成 PNG 图片')
-    }
-
-    const fileName = `pack-page-${index + 1}.png`
-    page.image.file = new File([blob], fileName, { type: 'image/png' })
-    page.image.path = `${ASSET_FOLDER_NAME}/${fileName}`
-    page.image.saved = false
-    ElMessage.success('礼包分页图已生成')
-  } catch (error) {
-    console.error('生成礼包分页图失败:', error)
-    ElMessage.error(error?.message || '生成礼包分页图失败')
-  } finally {
-    exportingPackPageId.value = ''
-  }
-}
-
 async function waitForImages(container) {
-  const images = Array.from(container.querySelectorAll('img'))
-  await Promise.all(images.map(image => {
-    if (image.complete) {
-      return Promise.resolve()
+  const images = Array.from(container.querySelectorAll('img[src]'))
+  await Promise.all(images.map(async image => {
+    let timeout
+    try {
+      await Promise.race([
+        image.decode(),
+        new Promise((_, reject) => { timeout = setTimeout(reject, 15000) }),
+      ])
+    } catch {
+      throw new Error(`${image.alt || '图片'}加载失败，请检查预览后重试`)
+    } finally {
+      clearTimeout(timeout)
     }
-
-    return new Promise(resolve => {
-      const finish = () => resolve()
-      image.addEventListener('load', finish, { once: true })
-      image.addEventListener('error', finish, { once: true })
-    })
   }))
 }
 
@@ -1620,10 +1555,16 @@ function parseOperators(value) {
 }
 
 function hasAsset(asset) {
-  return Boolean(asset?.file || asset?.saved)
+  return Boolean(asset?.file)
+}
+
+function readyAsset(asset) {
+  return summary.value.tasks.some(task => task.asset === asset && task.ready)
 }
 
 function getAssetExtension(file) {
+  const type = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/avif': '.avif' }[file?.type]
+  if (type) return type
   const extension = file?.name?.match(/\.[a-z0-9]+$/i)?.[0]
   return extension ? extension.toLowerCase() : '.png'
 }
@@ -1639,18 +1580,24 @@ function selectAsset(asset, event) {
     return
   }
 
-  if (!['image/png', 'image/jpeg'].includes(file.type)) {
-    ElMessage.warning('请选择 PNG 或 JPG 图片')
-    event.target.value = ''
+  event.target.value = ''
+  if (!['image/png', 'image/jpeg'].includes(file.type) && !(asset === kv.value && file.type === 'image/avif')) {
+    ElMessage.warning(asset === kv.value ? '请选择 PNG、JPG 或 AVIF 图片' : '请选择 PNG 或 JPG 图片')
     return
   }
 
+  asset.origin = 'upload'
+  asset.invalid = ''
   updateAssetPath(asset, file)
   asset.file = file
   asset.saved = false
+  asset.signature = summary.value.tasks.find(item => item.asset === asset)?.signature || null
 }
 
 function resetAsset(asset) {
+  asset.signature = null
+  asset.invalid = ''
+  asset.origin = ''
   asset.file = null
   asset.saved = false
 }
@@ -1663,12 +1610,21 @@ async function openImagePreview(title, asset) {
   }
 
   closeImagePreview()
+  previewAsset.value = asset
   imagePreviewTitle.value = title
   imagePreviewObjectUrl = URL.createObjectURL(file)
   imagePreviewUrl.value = imagePreviewObjectUrl
 }
 
+function removePreviewAsset() {
+  if (previewAsset.value && window.confirm('从本期清单移除这张图？原文件不会被删除。')) {
+    resetAsset(previewAsset.value)
+    closeImagePreview()
+  }
+}
+
 function closeImagePreview() {
+  previewAsset.value = null
   if (imagePreviewObjectUrl) {
     URL.revokeObjectURL(imagePreviewObjectUrl)
     imagePreviewObjectUrl = ''
@@ -1714,6 +1670,7 @@ async function readIssueFile(path) {
 
 function getAllAssets() {
   return [
+    kv.value,
     ...materials.value.flatMap(material => [
       material.detail,
       material.curve,
@@ -1730,6 +1687,8 @@ function createDraftAssetSnapshot(asset) {
   return {
     path: asset.path,
     storageKey: asset.storageKey,
+    signature: asset.signature,
+    origin: asset.origin,
     saved: asset.saved,
   }
 }
@@ -1737,6 +1696,8 @@ function createDraftAssetSnapshot(asset) {
 function createDraftSnapshot() {
   return {
     version: 1,
+    eventKey: eventKey.value,
+    activityKv: createDraftAssetSnapshot(kv.value),
     materials: materials.value.map(material => ({
       title: material.title,
       seriesId: material.seriesId,
@@ -1749,7 +1710,8 @@ function createDraftSnapshot() {
     })),
     activityStore: {
       title: activityStore.value.title,
-      sourceId: activityStore.value.sourceId,
+      sourceId: selectedActivityStore.value?.id ?? activityStore.value.sourceId,
+      sourceName: activityStore.value.sourceName || '',
       columnLimit: activityStore.value.columnLimit,
       image: createDraftAssetSnapshot(activityStore.value.image),
     },
@@ -1782,7 +1744,9 @@ function restoreDraftAsset(rawAsset, fallbackPath) {
       ? rawAsset.storageKey
       : createDraftKey('asset'),
   })
-  asset.saved = rawAsset?.saved === true
+  asset.signature = rawAsset?.signature || null
+  asset.origin = rawAsset?.origin || ''
+  asset.saved = false
   return asset
 }
 
@@ -1811,6 +1775,8 @@ async function restoreDraft() {
       return
     }
 
+    eventKey.value = String(draft.eventKey || '')
+    kv.value = restoreDraftAsset(draft.activityKv, `${ASSET_FOLDER_NAME}/activity-kv.png`)
     const restoredMaterials = Array.isArray(draft.materials)
       ? draft.materials.slice(0, 3).map((material, index) => ({
         title: typeof material?.title === 'string' ? material.title : '',
@@ -1828,6 +1794,7 @@ async function restoreDraft() {
     activityStore.value = {
       title: typeof draft.activityStore?.title === 'string' ? draft.activityStore.title : createActivityStore().title,
       sourceId: typeof draft.activityStore?.sourceId === 'string' ? draft.activityStore.sourceId : '',
+      sourceName: draft.activityStore?.sourceName ?? (draft.activityStore?.sourceId && draft.activityStore.title !== '活动商店' ? draft.activityStore.title : ''),
       columnLimit: normalizeActivityStoreColumnLimit(draft.activityStore?.columnLimit),
       image: restoreDraftAsset(draft.activityStore?.image, `${ASSET_FOLDER_NAME}/activity-store.png`),
     }
@@ -1921,12 +1888,14 @@ async function saveDraft() {
       }
     }
   } catch (error) {
+    ElMessage.warning('本地草稿保存失败，请及时备份草稿')
     console.warn('保存本地草稿失败:', error)
   }
 }
 
 function getMaterialPackageAssets() {
   return [
+    kv.value,
     ...materials.value.flatMap(material => [
       material.detail,
       material.curve,
@@ -1954,15 +1923,17 @@ function buildMaterialPackageReadme() {
   return [
     '收益速览素材包',
     '',
-    '此压缩包只包含公开素材、分页配置和 manifest。',
+    '包内包含分页配置、制图素材和本期使用的上传图片。',
     'PPT 模板与 PowerPoint 生成步骤由本地私有工具独立处理。',
-    '缺少的素材可以在 PowerPoint 中手动补齐。',
+    'Mac 版组装器自动读取包内活动 KV。缺少的素材请在 PowerPoint 中核对。',
+    ...rows.value.map(row => [row.label, row.detail, ...row.tasks.map(t => t.label + ' ' + t.status)].join(' · ')),
+    ...reviewNotes.value,
     '',
     `导出时间: ${new Date().toLocaleString('zh-CN')}`,
   ].join('\n')
 }
 
-async function exportMaterialPackage() {
+async function exportMaterialPackage(toDirectory = false) {
   if (isExportingArchive.value) {
     return
   }
@@ -1971,21 +1942,37 @@ async function exportMaterialPackage() {
     isExportingArchive.value = true
     await ensureMaterialSupplementalImages()
     await saveDraft()
+    if (!await confirmPackage()) return
     const zip = new JSZip()
     zip.file(MANIFEST_FILE_NAME, `${JSON.stringify(buildManifest(), null, 2)}\n`)
     zip.file('README.txt', buildMaterialPackageReadme())
 
     for (const asset of getMaterialPackageAssets()) {
       const file = await getAssetFile(asset)
-      if (!file) {
-        continue
-      }
+      if (!file || zip.file(asset.path)) throw new Error('素材文件缺失或重名：' + asset.path)
       zip.file(asset.path, file)
     }
 
     const archive = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' })
-    saveAs(archive, getArchiveFileName('收益速览素材包', true))
-    ElMessage.success('素材包已导出')
+    const name = getArchiveFileName('收益速览素材包', true)
+    if (toDirectory) {
+      const directory = issueDirectoryHandle.value
+      let filename = name
+      for (let i = 2; ; i++) {
+        try {
+          await directory.getFileHandle(filename)
+          filename = name.replace('.zip', `-${i}.zip`)
+        } catch (error) {
+          if (error.name !== 'NotFoundError') throw error
+          break
+        }
+      }
+      await writeDirectoryFile(filename, archive)
+      ElMessage.success(`已保存至 ${directory.name}/${filename}`)
+    } else {
+      saveAs(archive, name)
+      ElMessage.success('已下载 ' + name)
+    }
   } catch (error) {
     console.error('导出素材包失败:', error)
     ElMessage.error(error?.message || '导出素材包失败')
@@ -2048,10 +2035,22 @@ async function importDraftArchive(event) {
     let zip = null
 
     if (/\.zip$/i.test(file.name)) {
-      zip = await JSZip.loadAsync(file)
+      zip = await JSZip.loadAsync(file, { checkCRC32: true })
       const draftEntry = zip.file('yield-overview-draft.json')
       if (!draftEntry) {
-        throw new Error('压缩包中没有收益速览草稿')
+        const entry = zip.file(MANIFEST_FILE_NAME)
+        if (!entry) throw new Error('未找到收益速览草稿或素材清单')
+        const manifest = JSON.parse(await entry.async('text'))
+        if (![2, 3].includes(manifest?.materials?.length) || !Array.isArray(manifest.materials)) {
+          throw new Error('素材包应包含 2～3 组材料')
+        }
+        if (!window.confirm(`导入 ${file.name} 会替换当前清单。原图将受保护，批量生成会跳过这些图片。继续吗？`)) return
+        await hydrateManifest(manifest, zip)
+        rememberOriginals()
+        await saveDraft()
+        errors.value = []
+        ElMessage.success('素材包已导入')
+        return
       }
       const archive = JSON.parse(await draftEntry.async('text'))
       draft = archive?.draft
@@ -2082,6 +2081,8 @@ async function importDraftArchive(event) {
 
     window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft))
     await restoreDraft()
+    rememberOriginals()
+    await saveDraft()
     ElMessage.success('草稿已恢复')
   } catch (error) {
     console.error('导入草稿失败:', error)
@@ -2103,10 +2104,7 @@ function removeMaterial(index) {
     return
   }
   materials.value.splice(index, 1)
-  materials.value.forEach((material, materialIndex) => {
-    renameAssetIndex(material.detail, `material-${materialIndex + 1}-detail`)
-    renameAssetIndex(material.curve, `material-${materialIndex + 1}-curve`)
-  })
+  renumberMaterials()
 }
 
 function addPackPage() {
@@ -2124,8 +2122,11 @@ function copyPackPage(index) {
   copy.caption = source.caption
   copy.selectedPackIds = [...source.selectedPackIds]
   copy.packColumns = { ...source.packColumns }
-  copy.image.file = source.image.file
-  copy.image.saved = source.image.saved
+  Object.assign(copy.image, {
+    file: source.image.file, saved: source.image.saved, signature: source.image.signature,
+    origin: source.image.origin, invalid: source.image.invalid,
+  })
+  if (copy.image.file) updateAssetPath(copy.image, copy.image.file)
   packPages.value.splice(index + 1, 0, copy)
   packPages.value.forEach((page, pageIndex) => renameAssetIndex(page.image, `pack-page-${pageIndex + 1}`))
 }
@@ -2140,21 +2141,6 @@ function movePackPage(index, direction) {
   ;[next[index], next[destination]] = [next[destination], next[index]]
   packPages.value = next
   packPages.value.forEach((page, pageIndex) => renameAssetIndex(page.image, `pack-page-${pageIndex + 1}`))
-}
-
-async function regenerateAllPackPages() {
-  const pages = packPages.value
-    .map((page, index) => ({ page, index }))
-    .filter(({ page }) => page.selectedPackIds.length > 0)
-
-  if (pages.length === 0) {
-    ElMessage.warning('没有可重新生成的礼包分页')
-    return
-  }
-
-  for (const { page, index } of pages) {
-    await generatePackPageImage(page, index)
-  }
 }
 
 function removePackPage(index) {
@@ -2183,9 +2169,13 @@ function copyCultivationPage(index) {
   copy.operatorId = source.operatorId
   copy.operatorNames = source.operatorNames
   copy.caption = source.caption
-  copy.image.file = source.image.file
-  copy.image.saved = source.image.saved
+  Object.assign(copy.image, {
+    file: source.image.file, saved: source.image.saved, signature: source.image.signature,
+    origin: source.image.origin, invalid: source.image.invalid,
+  })
+  if (copy.image.file) updateAssetPath(copy.image, copy.image.file)
   copy.portrait.file = source.portrait.file
+  if (copy.portrait.file) updateAssetPath(copy.portrait, copy.portrait.file)
   copy.portrait.saved = source.portrait.saved
   cultivationPages.value.splice(index + 1, 0, copy)
   cultivationPages.value.forEach((page, pageIndex) => {
@@ -2267,6 +2257,8 @@ async function loadManifest() {
     const file = await fileHandle.getFile()
     const manifest = JSON.parse(await file.text())
     await hydrateManifest(manifest)
+    rememberOriginals()
+    await saveDraft()
     ElMessage.success('已读取本期清单')
   } catch (error) {
     if (error?.name === 'NotFoundError') {
@@ -2280,7 +2272,9 @@ async function loadManifest() {
   }
 }
 
-async function hydrateManifest(manifest) {
+async function hydrateManifest(manifest, zip = null) {
+  eventKey.value = String(manifest?.eventKey || '')
+  kv.value = createSavedAsset(manifest?.activityKv, `${ASSET_FOLDER_NAME}/activity-kv.png`)
   hideCultivationSkillIconColumn.value = manifest?.cultivationOptions?.hideSkillIconColumn === true
 
   const restoredMaterials = Array.isArray(manifest?.materials)
@@ -2300,6 +2294,7 @@ async function hydrateManifest(manifest) {
   activityStore.value = {
     title: String(manifest?.activityStore?.title || '活动商店'),
     sourceId: String(manifest?.activityStore?.sourceId || ''),
+    sourceName: manifest?.activityStore?.sourceName ?? (manifest?.activityStore?.sourceId && manifest.activityStore.title !== '活动商店' ? manifest.activityStore.title : ''),
     columnLimit: normalizeActivityStoreColumnLimit(manifest?.activityStore?.columnLimit),
     image: createSavedAsset(manifest?.activityStore?.image, `${ASSET_FOLDER_NAME}/activity-store.png`),
   }
@@ -2353,7 +2348,8 @@ async function hydrateManifest(manifest) {
     cultivationPages.value = [createCultivationPage(1)]
   }
 
-  await restoreManifestAssetFiles()
+  if (selectedActivityStore.value) activityStore.value.sourceId = selectedActivityStore.value.id
+  await restoreManifestAssetFiles(zip)
   await Promise.all(cultivationPages.value.map(refreshCultivationPagePortrait))
 }
 
@@ -2365,8 +2361,8 @@ function createSavedAsset(path, fallbackPath) {
   return asset
 }
 
-async function restoreManifestAssetFiles() {
-  if (!issueDirectoryHandle.value) {
+async function restoreManifestAssetFiles(zip) {
+  if (!zip && !issueDirectoryHandle.value) {
     return
   }
 
@@ -2376,7 +2372,15 @@ async function restoreManifestAssetFiles() {
     }
 
     try {
-      asset.file = await readIssueFile(asset.path)
+      if (zip) {
+        const entry = zip.file(asset.path)
+        if (!entry) throw new Error('素材包缺少图片')
+        const name = asset.path.split('/').pop()
+        const type = /\.avif$/i.test(name) ? 'image/avif' : /\.jpe?g$/i.test(name) ? 'image/jpeg' : 'image/png'
+        asset.file = new File([await entry.async('uint8array')], name, { type })
+      } else {
+        asset.file = await readIssueFile(asset.path)
+      }
     } catch (error) {
       asset.saved = false
       console.warn(`读取期号图片失败: ${asset.path}`, error)
@@ -2393,9 +2397,10 @@ async function saveManifest() {
   try {
     isSaving.value = true
     await ensureMaterialSupplementalImages()
+    if (!await confirmPackage()) return
     await writeAllAssets()
     const manifest = buildManifest()
-    await writeTextFile(MANIFEST_FILE_NAME, `${JSON.stringify(manifest, null, 2)}\n`)
+    await writeDirectoryFile(MANIFEST_FILE_NAME, `${JSON.stringify(manifest, null, 2)}\n`)
     await saveDraft()
     ElMessage.success(`已写入 ${MANIFEST_FILE_NAME}`)
   } catch (error) {
@@ -2410,6 +2415,12 @@ function buildManifest() {
   return {
     version: 3,
     kind: 'yield-overview-material-package',
+    eventKey: eventKey.value,
+    activityKv: hasAsset(kv.value) ? kv.value.path : '',
+    reviewNotes: [
+      ...summary.value.pending.map(t => t.name + ' · ' + t.status),
+      ...reviewNotes.value,
+    ],
     materials: materials.value.map((material, index) => ({
       title: material.title.trim(),
       seriesId: material.seriesId,
@@ -2427,7 +2438,8 @@ function buildManifest() {
     })),
     activityStore: {
       title: activityStore.value.title.trim(),
-      sourceId: activityStore.value.sourceId,
+      sourceId: selectedActivityStore.value?.id ?? activityStore.value.sourceId,
+      sourceName: activityStore.value.sourceName || '',
       columnLimit: activityStore.value.columnLimit,
       image: hasAsset(activityStore.value.image) ? activityStore.value.image.path : '',
     },
@@ -2479,10 +2491,10 @@ async function writeAsset(asset) {
   asset.saved = true
 }
 
-async function writeTextFile(filename, text) {
+async function writeDirectoryFile(filename, content) {
   const fileHandle = await issueDirectoryHandle.value.getFileHandle(filename, { create: true })
   const stream = await fileHandle.createWritable()
-  await stream.write(text)
+  await stream.write(content)
   await stream.close()
 }
 
@@ -2493,14 +2505,13 @@ onMounted(async () => {
   stopCharacterDataSubscription = subscribeLogicalByteCharacterData(() => {
     refreshCultivationCharacterData()
   })
-  refreshMaterialStageData()
-  loadPacks()
-  loadActivityStores()
-  refreshCultivationData()
+  await Promise.all([refreshMaterialStageData(), loadPacks(), loadActivityStores(), refreshCultivationData()])
+  rememberOriginals()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('pagehide', flushDraftSave)
+  stopRequested.value = true
   stopCharacterDataSubscription()
   flushDraftSave()
   closeImagePreview()
@@ -2515,653 +2526,634 @@ onBeforeUnmount(() => {
         <p>LogicalByte</p>
         <h1>收益速览本期清单</h1>
       </div>
-      <div class="yield-ppt-directory">
-        <strong>{{ issueDirectoryName || '素材包下载或选择本地目录' }}</strong>
-        <v-btn color="primary" :disabled="!isDirectoryApiAvailable" @click="chooseIssueDirectory">
-          选择导出目录
-        </v-btn>
+      <div class="workflow-tools" :inert="busy || !isDraftReady">
+        <v-btn variant="text" prepend-icon="mdi-file-import-outline" @click="openDraftImport">导入草稿或素材包</v-btn>
+        <v-btn variant="text" prepend-icon="mdi-content-save-outline" @click="exportDraftArchive">备份草稿</v-btn>
+        <v-btn variant="tonal" color="primary" to="/lb/yield-overview">单独制作养成表</v-btn>
       </div>
     </header>
 
-    <section class="yield-ppt-section yield-ppt-material-package">
+    <section class="yield-ppt-section">
       <div class="yield-ppt-section-heading">
-        <div>
-          <h2>素材包</h2>
+        <div class="issue-select">
+          <h2>本期活动</h2>
+          <el-select :model-value="currentEvent?.key" filterable :loading="dataLoading" :disabled="busy || dataLoading"
+            placeholder="选择活动" @change="fillEvent">
+            <el-option v-for="(event, index) in eventOptions" :key="event.key" :value="event.key"
+              :label="[index === 0 ? '最新' : '', event.name, event.day].filter(Boolean).join(' · ')" />
+          </el-select>
+          <v-btn variant="text" size="small" :disabled="busy || dataLoading" @click="refreshMaterialStageData">刷新关卡</v-btn>
         </div>
         <div>
-          <v-btn
-            icon="mdi-file-import-outline"
-            size="small"
-            variant="text"
-            :loading="isImportingDraft"
-            title="导入草稿备份"
-            @click="openDraftImport"
-          />
-          <v-btn
-            icon="mdi-content-save-outline"
-            size="small"
-            variant="text"
-            title="导出草稿备份"
-            @click="exportDraftArchive"
-          />
-          <v-btn
-            color="primary"
-            :loading="isExportingArchive"
-            :disabled="!canExportMaterialPackage"
-            @click="exportMaterialPackage"
-          >
-            下载素材包
-          </v-btn>
+          <v-btn v-if="progress" size="small" variant="tonal" @click="stopRequested = true">完成当前图后停止</v-btn>
+          <template v-else>
+            <v-btn variant="outlined" :loading="checking" :disabled="busy || dataLoading" @click="runWorkflow('check')">一键检查</v-btn>
+            <v-btn color="primary" :disabled="busy || dataLoading || !summary.missing.length" @click="runWorkflow('missing')">
+              一键生成缺图（{{ summary.missing.length }}）
+            </v-btn>
+            <v-btn variant="tonal" :disabled="busy || dataLoading || !summary.rebuild.length" @click="runWorkflow('all')">重新生成自动图</v-btn>
+            <v-btn variant="tonal" color="primary" prepend-icon="mdi-download" :disabled="busy || dataLoading" @click="exportMaterialPackage()">下载素材包</v-btn>
+          </template>
         </div>
       </div>
-      <div class="yield-ppt-package-summary">
-        <ul class="yield-ppt-package-status-list">
-          <li
-            v-for="item in materialPackageStatusItems"
-            :key="item.key"
-            :class="{ 'yield-ppt-package-status-ready': item.ready }"
-          >
-            {{ item.text }}
-          </li>
-        </ul>
-        <div class="yield-ppt-directory-export">
-          <span>{{ issueDirectoryName ? `将素材写入：${issueDirectoryName}` : '也可选择本地目录，直接写入 manifest 与图片' }}</span>
-          <v-btn
-            icon="mdi-folder-open-outline"
-            size="small"
-            variant="text"
-            :disabled="!issueDirectoryHandle || isLoadingManifest"
-            title="读取本地素材清单"
-            @click="loadManifest"
-          />
-          <v-btn
-            size="small"
-            variant="tonal"
-            :loading="isSaving"
-            :disabled="!canSave"
-            @click="saveManifest"
-          >
-            写入目录
+      <v-progress-linear :model-value="100 * summary.ready / (summary.total || 1)" :indeterminate="busy || dataLoading" color="primary" />
+      <div class="workflow-body">
+        <div v-if="progress" class="workflow-info" aria-live="polite">{{ progress }}</div>
+        <div v-if="errors.length" role="alert" class="workflow-errors">
+          <div v-for="message in errors" :key="message">{{ message }}</div>
+        </div>
+        <div class="workflow-list">
+          <div v-for="row in rows.filter(item => item.id !== 'activity-kv')" :key="row.id" class="workflow-row">
+            <button type="button" :id="'check-' + row.id" class="workflow-link" :disabled="busy && !checking" @click="goTo(row.id)">
+              {{ row.label }} <v-icon size="14">mdi-arrow-down</v-icon>
+              <small>{{ row.detail }}</small>
+            </button>
+            <div class="workflow-tools">
+              <button v-for="task in row.tasks.filter(item => !item.optional)" :key="task.asset.storageKey" type="button" class="workflow-file"
+                :class="{ ready: task.ready, optional: task.optional }"
+                :title="task.asset.file ? '查看图片 · ' + task.asset.file.name : task.hint || '前往编辑'"
+                :disabled="busy" @click="task.asset.file ? openImagePreview(task.name, task.asset) : goTo(row.id)">
+                <v-icon size="15">{{ task.ready ? 'mdi-check-circle-outline' : task.optional ? 'mdi-minus' : 'mdi-alert-circle-outline' }}</v-icon>
+                {{ task.label }} · {{ task.status }}
+                <small v-if="task.asset.file">{{ task.asset.file.name }}</small>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div v-if="isDirectoryApiAvailable" class="workflow-tools issue-directory">
+          <v-btn size="small" variant="text" prepend-icon="mdi-folder-open-outline" :disabled="busy" @click="chooseIssueDirectory">
+            {{ issueDirectoryName || '选择目录' }}
           </v-btn>
+          <template v-if="issueDirectoryHandle">
+            <v-btn size="small" variant="text" :disabled="busy || dataLoading" @click="loadManifest">读取清单</v-btn>
+            <v-btn size="small" variant="text" :disabled="busy || !canSave || dataLoading" @click="saveManifest">写入清单和图片</v-btn>
+            <v-btn size="small" color="primary" variant="tonal" :disabled="busy || dataLoading" @click="exportMaterialPackage(true)">保存素材包到目录</v-btn>
+          </template>
         </div>
       </div>
     </section>
 
-    <input
-      ref="draftFileInputRef"
-      class="yield-ppt-hidden-input"
-      type="file"
-      accept=".zip,.json,application/zip,application/json"
-      @change="importDraftArchive"
-    >
-
-    <section class="yield-ppt-section">
-      <div class="yield-ppt-section-heading">
-        <h2>材料</h2>
-        <v-btn
-          icon="mdi-plus"
-          size="small"
-          variant="text"
-          :disabled="materialLimitReached"
-          title="增加第 3 组材料"
-          @click="addMaterial"
-        />
-      </div>
-      <div class="yield-ppt-rows">
-        <div v-for="(material, index) in materials" :key="index" class="yield-ppt-row yield-ppt-material-row">
-          <label>
-            <span>材料</span>
-            <select v-model="material.seriesId" @change="selectMaterialSeries(material)">
-              <option value="">选择材料</option>
-              <option v-for="option in materialOptions" :key="option.id" :value="option.id">
-                {{ option.name }}
-              </option>
-            </select>
-          </label>
-          <label>
-            <span>标题</span>
-            <input v-model.trim="material.title" type="text" :placeholder="`材料 ${index + 1}`">
-          </label>
-          <label :class="{ 'yield-ppt-asset-ready': hasAsset(material.detail) }">
-            <span>详情图</span>
-            <div class="yield-ppt-file-control">
-              <input type="file" accept="image/png,image/jpeg" @change="selectAsset(material.detail, $event)">
-              <v-btn
-                icon="mdi-eye-outline"
-                size="small"
-                variant="text"
-                :disabled="materialDataLoading || !material.seriesId"
-                title="预览详情图"
-                @click="openMaterialPreview(index)"
-              />
-              <v-btn
-                icon="mdi-image-sync-outline"
-                size="small"
-                variant="text"
-                :loading="exportingMaterialDetailIndex === index"
-                :disabled="materialDataLoading || !material.seriesId || getMaterialStageRows(material).length === 0"
-                :title="materialDataLoading ? '正在刷新材料数据' : '按当前关卡数据生成详情图'"
-                @click="generateMaterialDetailImage(material, index)"
-              />
-            </div>
-          </label>
-          <label :class="{ 'yield-ppt-asset-ready': hasAsset(material.curve) }">
-            <span>需求曲线</span>
-            <div class="yield-ppt-file-control">
-              <input type="file" accept="image/png,image/jpeg" @change="selectAsset(material.curve, $event)">
-              <v-btn
-                icon="mdi-eye-outline"
-                size="small"
-                variant="text"
-                :disabled="!getMaterialDemandSummary(index)"
-                title="预览近一年月度需求曲线"
-                @click.stop="openMaterialCurvePreview(index)"
-              />
-              <v-btn
-                icon="mdi-chart-line"
-                size="small"
-                variant="text"
-                :loading="exportingMaterialCurveIndex === index"
-                :disabled="!getMaterialDemandSummary(index)"
-                title="生成近一年月度需求曲线"
-                @click.stop="generateMaterialCurveImage(material, index)"
-              />
-            </div>
-            <div v-if="getMaterialDemandSummary(index)" class="yield-ppt-material-demand-summary">
-              <span>总需求 <strong>{{ formatMaterialDemandCount(getMaterialDemandSummary(index).totalDemand) }}</strong></span>
-              <span>近一年 <strong>{{ formatMaterialDemandCount(getMaterialDemandSummary(index).recentDemand) }}</strong></span>
-              <v-btn
-                icon="mdi-content-copy"
-                size="x-small"
-                variant="text"
-                title="复制需求文本"
-                @click.stop="copyMaterialDemandSummary(getMaterialDemandSummary(index))"
-              />
-            </div>
-          </label>
-          <label :class="{ 'yield-ppt-asset-ready': hasAsset(material.rerun) }">
-            <span>复刻条</span>
-            <select
-              v-model="material.rerunEventKey"
-              :disabled="!material.seriesId"
-              @change="selectMaterialRerun(material)"
-            >
-              <option value="">自动匹配未来最近复刻</option>
-              <option
-                v-for="option in materialRerunOptions[index]"
-                :key="option.value"
-                :value="option.value"
-              >
-                {{ option.label }}
-              </option>
-            </select>
-            <div class="yield-ppt-file-control">
-              <input type="file" accept="image/png,image/jpeg" @change="selectAsset(material.rerun, $event)">
-              <v-btn
-                icon="mdi-image-outline"
-                size="small"
-                variant="text"
-                :disabled="!hasAsset(material.rerun)"
-                title="预览当前复刻条图片"
-                @click.stop="openImagePreview('复刻条图片', material.rerun)"
-              />
-              <v-btn
-                icon="mdi-eye-outline"
-                size="small"
-                variant="text"
-                :disabled="!materialReruns[index]"
-                title="预览当前匹配的复刻条"
-                @click.stop="openMaterialRerunPreview(index)"
-              />
-              <v-btn
-                icon="mdi-image-sync-outline"
-                size="small"
-                variant="text"
-                :loading="exportingMaterialRerunIndex === index"
-                :disabled="!materialReruns[index]"
-                title="按当前匹配活动生成复刻条"
-                @click.stop="generateMaterialRerunImage(material, index)"
-              />
-            </div>
-            <small v-if="materialReruns[index]" class="yield-ppt-material-rerun-match">
-              匹配：{{ materialReruns[index].name }}
-            </small>
-            <small v-else-if="material.seriesId" class="yield-ppt-material-rerun-empty">
-              未发现对应材料的未来复刻活动，可刷新材料关卡数据或直接上传 PNG
-            </small>
-          </label>
-          <div v-if="material.seriesId" class="yield-ppt-material-average-editor">
-            <div class="yield-ppt-material-average-heading">
-              <div>
-                <span>平均收益</span>
-                <small>{{ getMaterialAverageStageSource(material) }}</small>
-              </div>
-              <v-btn
-                icon="mdi-restore"
-                size="x-small"
-                variant="text"
-                :disabled="!hasMaterialAverageStageOverride(material)"
-                title="恢复自动平均收益"
-                @click="resetMaterialAverageStage(material)"
-              />
-            </div>
-            <div class="yield-ppt-material-average-fields">
-              <label>
-                <span>主产物掉率 (%)</span>
-                <input
-                  :value="getMaterialAverageInputValue(material, 'knockRating')"
-                  type="number"
-                  step="any"
-                  @input="updateMaterialAverageField(material, 'knockRating', $event)"
-                >
-              </label>
-              <label>
-                <span>期望理智</span>
-                <input
-                  :value="getMaterialAverageInputValue(material, 'apExpect')"
-                  type="number"
-                  step="any"
-                  @input="updateMaterialAverageField(material, 'apExpect', $event)"
-                >
-              </label>
-              <label>
-                <span>综合收益率 (%)</span>
-                <input
-                  :value="getMaterialAverageInputValue(material, 'stageEfficiency')"
-                  type="number"
-                  step="any"
-                  @input="updateMaterialAverageField(material, 'stageEfficiency', $event)"
-                >
-              </label>
-              <label>
-                <span>T4材料效率 (%)</span>
-                <input
-                  :value="getMaterialAverageInputValue(material, 'leT4Efficiency')"
-                  type="number"
-                  step="any"
-                  @input="updateMaterialAverageField(material, 'leT4Efficiency', $event)"
-                >
-              </label>
-              <label>
-                <span>T3材料效率 (%)</span>
-                <input
-                  :value="getMaterialAverageInputValue(material, 'leT3Efficiency')"
-                  type="number"
-                  step="any"
-                  @input="updateMaterialAverageField(material, 'leT3Efficiency', $event)"
-                >
-              </label>
-            </div>
+    <div :inert="busy || !isDraftReady">
+      <section id="activity-kv" class="yield-ppt-section" tabindex="-1">
+        <div class="yield-ppt-section-heading">
+          <h2>左下角活动头图</h2>
+          <div>
+            <input ref="kvInput" hidden type="file" accept="image/png,image/jpeg,image/avif" @change="selectAsset(kv, $event)">
+            <span v-if="kv.invalid" class="workflow-errors">{{ kv.invalid }}</span>
+            <button v-if="kv.file" type="button" class="workflow-link" @click="openImagePreview('左下角活动头图', kv)">{{ kv.file.name }}</button>
+            <v-btn size="small" color="primary" variant="tonal" @click="kvInput.click()">{{ kv.file ? '更换头图' : '上传头图' }}</v-btn>
+            <v-btn v-if="kv.file" size="small" variant="text" @click="resetAsset(kv)">移除</v-btn>
           </div>
-          <div class="yield-ppt-row-actions">
+        </div>
+      </section>
+
+      <input ref="imageInput" type="file" hidden accept="image/png,image/jpeg" @change="selectAsset(uploadTarget, $event)">
+      <input
+        ref="draftFileInputRef"
+        class="yield-ppt-hidden-input"
+        type="file"
+        accept=".zip,.json,application/zip,application/json"
+        @change="importDraftArchive"
+      >
+
+      <section class="yield-ppt-section">
+        <div class="yield-ppt-section-heading">
+          <h2>材料</h2>
+          <v-btn
+            size="small"
+            variant="text"
+            :disabled="materialLimitReached"
+            title="增加第 3 组材料"
+            @click="addMaterial">添加第 3 组材料</v-btn>
+        </div>
+        <div class="yield-ppt-rows">
+          <div v-for="(material, index) in materials" :key="index" :id="`material-${index}`" tabindex="-1" class="yield-ppt-row yield-ppt-material-row">
+            <label>
+              <span>材料</span>
+              <select v-model="material.seriesId" @change="selectMaterialSeries(material)">
+                <option value="">选择材料</option>
+                <option v-for="option in materialOptions" :key="option.id" :value="option.id">
+                  {{ option.name }}
+                </option>
+              </select>
+            </label>
+            <label>
+              <span>标题</span>
+              <input v-model.trim="material.title" type="text" :placeholder="`材料 ${index + 1}`">
+            </label>
+            <label :class="{ 'yield-ppt-asset-ready': readyAsset(material.detail) }">
+              <span>详情图</span>
+              <div class="yield-ppt-file-control">
+                <v-btn size="small" variant="outlined" :title="material.detail.file?.name || '上传 PNG 或 JPG'" @click="chooseImage(material.detail)">
+                  {{ material.detail.file ? '替换图' : '上传图' }}
+                </v-btn>
+                <v-btn
+                  size="small"
+                  variant="text"
+                  :disabled="materialDataLoading || !material.seriesId"
+                  title="预览详情图"
+                  @click="openMaterialPreview(index)">预览</v-btn>
+                <v-btn
+                  size="small"
+                  variant="tonal" color="primary"
+                  :disabled="materialDataLoading || !material.seriesId || getMaterialStageRows(material).length === 0"
+                  :title="materialDataLoading ? '正在刷新材料数据' : '按当前关卡数据生成详情图'"
+                  @click="runWorkflow('single', material.detail)">生成</v-btn>
+              </div>
+            </label>
+            <label :class="{ 'yield-ppt-asset-ready': readyAsset(material.curve) }">
+              <span>需求曲线</span>
+              <div class="yield-ppt-file-control">
+                <v-btn size="small" variant="outlined" :title="material.curve.file?.name || '上传 PNG 或 JPG'" @click="chooseImage(material.curve)">
+                  {{ material.curve.file ? '替换图' : '上传图' }}
+                </v-btn>
+                <v-btn
+                  size="small"
+                  variant="text"
+                  :disabled="!getMaterialDemandSummary(index)"
+                  title="预览近一年月度需求曲线"
+                  @click.stop="openMaterialCurvePreview(index)">预览</v-btn>
+                <v-btn
+                  size="small"
+                  variant="tonal" color="primary"
+                  :disabled="!getMaterialDemandSummary(index)"
+                  title="生成近一年月度需求曲线"
+                  @click.stop="runWorkflow('single', material.curve)">生成</v-btn>
+              </div>
+              <div v-if="getMaterialDemandSummary(index)" class="yield-ppt-material-demand-summary">
+                <span>总需求 <strong>{{ formatMaterialDemandCount(getMaterialDemandSummary(index).totalDemand) }}</strong></span>
+                <span>近一年 <strong>{{ formatMaterialDemandCount(getMaterialDemandSummary(index).recentDemand) }}</strong></span>
+                <v-btn
+                  icon="mdi-content-copy"
+                  size="x-small"
+                  variant="text"
+                  title="复制需求文本"
+                  @click.stop="copyMaterialDemandSummary(getMaterialDemandSummary(index))"
+                />
+              </div>
+            </label>
+            <label :class="{ 'yield-ppt-asset-ready': readyAsset(material.rerun) }">
+              <span>复刻条</span>
+              <select
+                v-model="material.rerunEventKey"
+                :disabled="!material.seriesId"
+              >
+                <option value="">自动匹配未来最近复刻</option>
+                <option
+                  v-for="option in materialRerunOptions[index]"
+                  :key="option.value"
+                  :value="option.value"
+                >
+                  {{ option.label }}
+                </option>
+              </select>
+              <div class="yield-ppt-file-control">
+                <v-btn size="small" variant="outlined" :title="material.rerun.file?.name || '上传 PNG 或 JPG'" @click="chooseImage(material.rerun)">
+                  {{ material.rerun.file ? '替换图' : '上传图' }}
+                </v-btn>
+                <v-btn
+                  size="small"
+                  variant="text"
+                  :disabled="!hasAsset(material.rerun)"
+                  title="预览当前复刻条图片"
+                  @click.stop="openImagePreview('复刻条图片', material.rerun)">查看成图</v-btn>
+                <v-btn
+                  size="small"
+                  variant="text"
+                  :disabled="!materialReruns[index]"
+                  title="预览当前匹配的复刻条"
+                  @click.stop="openMaterialRerunPreview(index)">预览</v-btn>
+                <v-btn
+                  size="small"
+                  variant="tonal" color="primary"
+                  :disabled="!materialReruns[index]"
+                  title="按当前匹配活动生成复刻条"
+                  @click.stop="runWorkflow('single', material.rerun)">生成</v-btn>
+              </div>
+              <small v-if="materialReruns[index]" class="yield-ppt-material-rerun-match">
+                匹配：{{ materialReruns[index].name }}
+              </small>
+              <small v-else-if="material.seriesId" class="yield-ppt-material-rerun-empty">
+                暂无复刻
+              </small>
+            </label>
+            <div v-if="material.seriesId" class="yield-ppt-material-average-editor">
+              <div class="yield-ppt-material-average-heading">
+                <div>
+                  <span>平均收益</span>
+                  <small>{{ getMaterialAverageStageSource(material) }}</small>
+                </div>
+                <v-btn
+                  size="x-small"
+                  variant="text"
+                  :disabled="!hasMaterialAverageStageOverride(material)"
+                  title="恢复自动平均收益"
+                  @click="resetMaterialAverageStage(material)">恢复自动</v-btn>
+              </div>
+              <div class="yield-ppt-material-average-fields">
+                <label>
+                  <span>主产物掉率 (%)</span>
+                  <input
+                    :value="getMaterialAverageInputValue(material, 'knockRating')"
+                    type="number"
+                    step="any"
+                    @input="updateMaterialAverageField(material, 'knockRating', $event)"
+                  >
+                </label>
+                <label>
+                  <span>期望理智</span>
+                  <input
+                    :value="getMaterialAverageInputValue(material, 'apExpect')"
+                    type="number"
+                    step="any"
+                    @input="updateMaterialAverageField(material, 'apExpect', $event)"
+                  >
+                </label>
+                <label>
+                  <span>综合收益率 (%)</span>
+                  <input
+                    :value="getMaterialAverageInputValue(material, 'stageEfficiency')"
+                    type="number"
+                    step="any"
+                    @input="updateMaterialAverageField(material, 'stageEfficiency', $event)"
+                  >
+                </label>
+                <label>
+                  <span>T4材料效率 (%)</span>
+                  <input
+                    :value="getMaterialAverageInputValue(material, 'leT4Efficiency')"
+                    type="number"
+                    step="any"
+                    @input="updateMaterialAverageField(material, 'leT4Efficiency', $event)"
+                  >
+                </label>
+                <label>
+                  <span>T3材料效率 (%)</span>
+                  <input
+                    :value="getMaterialAverageInputValue(material, 'leT3Efficiency')"
+                    type="number"
+                    step="any"
+                    @input="updateMaterialAverageField(material, 'leT3Efficiency', $event)"
+                  >
+                </label>
+              </div>
+            </div>
+            <div class="yield-ppt-row-actions">
+              <v-btn
+                v-if="materials.length > 2"
+                icon="mdi-close"
+                size="small"
+                variant="text"
+                title="移除材料"
+                @click="removeMaterial(index)"
+              />
+            </div>
+            <small>{{ material.detail.path }} · {{ material.curve.path }}</small>
+          </div>
+        </div>
+      </section>
+
+      <section class="yield-ppt-section">
+        <div class="yield-ppt-section-heading">
+          <h2>活动商店</h2>
+        </div>
+        <div class="yield-ppt-rows">
+          <div id="activity-store" tabindex="-1" class="yield-ppt-row yield-ppt-store-row">
+            <label>
+              <span>标题</span>
+              <input v-model.trim="activityStore.title" type="text">
+            </label>
+            <label class="yield-ppt-activity-source">
+              <span>{{ !activityStoreLoading && !activityStoreList.length ? '暂无商店数据' : '活动商店数据' }}</span>
+              <div class="yield-ppt-file-control">
+                <el-select
+                  :model-value="selectedActivityStore?.id || ''"
+                  clearable
+                  filterable
+                  :loading="activityStoreLoading"
+                  placeholder="选择一图流活动商店"
+                  @change="selectActivityStoreSource($event)"
+                >
+                  <el-option
+                    v-for="activity in activityStoreList"
+                    :key="activity.id"
+                    :label="activity.actName || `活动商店 ${Number(activity.id) + 1}`"
+                    :value="activity.id"
+                  />
+                </el-select>
+                <v-btn
+                  size="small"
+                  variant="text"
+                  :loading="activityStoreLoading"
+                  title="刷新活动商店数据"
+                  @click="loadActivityStores({ notify: true })">刷新</v-btn>
+                <v-btn
+                  size="small"
+                  variant="text"
+                  :disabled="!selectedActivityStore"
+                  title="预览活动商店图"
+                  @click="openActivityStorePreview">预览</v-btn>
+                <v-btn
+                  size="small"
+                  variant="tonal" color="primary"
+                  :disabled="!selectedActivityStore || activityStoreLoading"
+                  title="生成活动商店图"
+                  @click="runWorkflow('single', activityStore.image)">生成</v-btn>
+              </div>
+            </label>
+            <label class="yield-ppt-store-columns">
+              <span>每行列数</span>
+              <v-btn-toggle v-model="activityStore.columnLimit" mandatory color="primary" density="compact">
+                <v-btn :value="5">5 列</v-btn>
+                <v-btn :value="6">6 列</v-btn>
+                <v-btn :value="7">7 列</v-btn>
+                <v-btn :value="8">8 列</v-btn>
+              </v-btn-toggle>
+            </label>
+            <label :class="{ 'yield-ppt-asset-ready': readyAsset(activityStore.image) }">
+              <span>商店图</span>
+              <div class="yield-ppt-file-control">
+                <v-btn size="small" variant="outlined" :title="activityStore.image.file?.name || '上传 PNG 或 JPG'" @click="chooseImage(activityStore.image)">
+                  {{ activityStore.image.file ? '替换图' : '上传图' }}
+                </v-btn>
+                <v-btn
+                  size="small"
+                  variant="text"
+                  :disabled="!hasAsset(activityStore.image)"
+                  title="预览活动商店图"
+                  @click="openImagePreview('活动商店图', activityStore.image)">查看成图</v-btn>
+              </div>
+            </label>
+            <small>{{ activityStore.image.path }}</small>
+          </div>
+        </div>
+      </section>
+
+      <section class="yield-ppt-section">
+        <div class="yield-ppt-section-heading">
+          <h2>礼包分页</h2>
+          <div>
             <v-btn
-              v-if="materials.length > 2"
-              icon="mdi-close"
               size="small"
               variant="text"
-              title="移除材料"
-              @click="removeMaterial(index)"
-            />
+              :loading="packDataLoading"
+              title="刷新礼包数据"
+              @click="loadPacks({ notify: true })">刷新</v-btn>
+            <v-btn
+              size="small"
+              variant="text"
+              :disabled="packDataLoading"
+              title="重新生成全部礼包分页"
+              @click="runWorkflow('packs')">重新生成礼包图</v-btn>
+            <v-btn size="small" variant="text" title="增加礼包页" @click="addPackPage">添加礼包页</v-btn>
           </div>
-          <small>{{ material.detail.path }} · {{ material.curve.path }}</small>
         </div>
-      </div>
-    </section>
-
-    <section class="yield-ppt-section">
-      <div class="yield-ppt-section-heading">
-        <h2>活动商店</h2>
-      </div>
-      <div class="yield-ppt-rows">
-        <div class="yield-ppt-row yield-ppt-store-row">
-          <label>
-            <span>标题</span>
-            <input v-model.trim="activityStore.title" type="text">
-          </label>
-          <label class="yield-ppt-activity-source">
-            <span>公开数据源</span>
-            <div class="yield-ppt-file-control">
+        <div v-if="packPages.length === 0" class="yield-ppt-empty">未添加礼包页</div>
+        <div v-else class="yield-ppt-rows">
+          <div v-for="(page, index) in packPages" :key="page.id" :id="`pack-${index}`" tabindex="-1" class="yield-ppt-row yield-ppt-pack-row">
+            <label class="yield-ppt-pack-select">
+              <span>礼包</span>
               <el-select
-                v-model="activityStore.sourceId"
-                clearable
+                v-model="page.selectedPackIds"
+                multiple
                 filterable
-                :loading="activityStoreLoading"
-                placeholder="选择一图流活动商店"
-                @change="selectActivityStoreSource"
+                clearable
+                :loading="packDataLoading"
+                placeholder="从礼包性价比数据中选择"
               >
                 <el-option
-                  v-for="activity in activityStoreList"
-                  :key="activity.id"
-                  :label="activity.actName || `活动商店 ${Number(activity.id) + 1}`"
-                  :value="activity.id"
+                  v-for="pack in packs"
+                  :key="pack.id"
+                  :label="getPackLabel(pack)"
+                  :value="getPackId(pack.id)"
                 />
               </el-select>
-              <v-btn
-                icon="mdi-refresh"
-                size="small"
-                variant="text"
-                :loading="activityStoreLoading"
-                title="刷新活动商店数据"
-                @click="loadActivityStores({ notify: true })"
-              />
-              <v-btn
-                icon="mdi-eye-outline"
-                size="small"
-                variant="text"
-                :disabled="!selectedActivityStore"
-                title="预览活动商店图"
-                @click="openActivityStorePreview"
-              />
-              <v-btn
-                icon="mdi-image-sync-outline"
-                size="small"
-                variant="text"
-                :loading="exportingActivityStoreIndex !== -1"
-                :disabled="!selectedActivityStore || activityStoreLoading"
-                title="生成活动商店图"
-                @click="generateActivityStoreImage"
-              />
-            </div>
-          </label>
-          <label class="yield-ppt-store-columns">
-            <span>每行列数</span>
-            <v-btn-toggle v-model="activityStore.columnLimit" mandatory color="primary" density="compact">
-              <v-btn :value="5">5 列</v-btn>
-              <v-btn :value="6">6 列</v-btn>
-              <v-btn :value="7">7 列</v-btn>
-              <v-btn :value="8">8 列</v-btn>
-            </v-btn-toggle>
-          </label>
-          <label :class="{ 'yield-ppt-asset-ready': hasAsset(activityStore.image) }">
-            <span>商店图</span>
-            <div class="yield-ppt-file-control">
-              <input type="file" accept="image/png,image/jpeg" @change="selectAsset(activityStore.image, $event)">
-              <v-btn
-                icon="mdi-image-outline"
-                size="small"
-                variant="text"
-                :disabled="!hasAsset(activityStore.image)"
-                title="预览活动商店图"
-                @click="openImagePreview('活动商店图', activityStore.image)"
-              />
-            </div>
-          </label>
-          <small>{{ activityStore.image.path }}</small>
-        </div>
-      </div>
-    </section>
-
-    <section class="yield-ppt-section">
-      <div class="yield-ppt-section-heading">
-        <h2>礼包分页</h2>
-        <div>
-          <v-btn
-            icon="mdi-refresh"
-            size="small"
-            variant="text"
-            :loading="packDataLoading"
-            title="刷新礼包数据"
-            @click="loadPacks({ notify: true })"
-          />
-          <v-btn
-            icon="mdi-image-sync-outline"
-            size="small"
-            variant="text"
-            :disabled="packDataLoading"
-            title="重新生成全部礼包分页"
-            @click="regenerateAllPackPages"
-          />
-          <v-btn icon="mdi-plus" size="small" variant="text" title="增加礼包页" @click="addPackPage" />
-        </div>
-      </div>
-      <div v-if="packPages.length === 0" class="yield-ppt-empty">未添加礼包页</div>
-      <div v-else class="yield-ppt-rows">
-        <div v-for="(page, index) in packPages" :key="page.id" class="yield-ppt-row yield-ppt-pack-row">
-          <label class="yield-ppt-pack-select">
-            <span>礼包</span>
-            <el-select
-              v-model="page.selectedPackIds"
-              multiple
-              filterable
-              clearable
-              :loading="packDataLoading"
-              placeholder="从礼包性价比数据中选择"
-            >
-              <el-option
-                v-for="pack in packs"
-                :key="pack.id"
-                :label="getPackLabel(pack)"
-                :value="getPackId(pack.id)"
-              />
-            </el-select>
-          </label>
-          <label>
-            <span>标题</span>
-            <input v-model.trim="page.title" type="text">
-          </label>
-          <label>
-            <span>说明</span>
-            <input v-model.trim="page.caption" type="text">
-          </label>
-          <label :class="{ 'yield-ppt-asset-ready': hasAsset(page.image) }">
-            <span>分页图</span>
-            <div class="yield-ppt-file-control">
-              <input type="file" accept="image/png,image/jpeg" @change="selectAsset(page.image, $event)">
-              <v-btn
-                icon="mdi-image-outline"
-                size="small"
-                variant="text"
-                :disabled="!hasAsset(page.image)"
-                title="预览当前礼包分页图"
-                @click="openImagePreview('礼包分页图', page.image)"
-              />
-            </div>
-          </label>
-          <div class="yield-ppt-pack-page-tools">
-            <v-btn
-              icon="mdi-eye-outline"
-              size="small"
-              variant="text"
-              :disabled="getSelectedPacks(page).length === 0"
-              title="预览礼包分页"
-              @click="openPackPreview(page)"
-            />
-            <v-btn
-              icon="mdi-image-sync-outline"
-              size="small"
-              variant="text"
-              :loading="exportingPackPageId === page.id"
-              :disabled="packDataLoading || getSelectedPacks(page).length === 0"
-              title="生成礼包分页图"
-              @click="generatePackPageImage(page, index)"
-            />
-          </div>
-          <ol v-if="page.selectedPackIds.length > 0" class="yield-ppt-selected-pack-list">
-            <li v-for="(pack, packIndex) in getSelectedPacks(page)" :key="pack.id">
-              <span>{{ packIndex + 1 }}</span>
-              <strong>{{ pack.officialName || pack.name }}</strong>
-              <div class="yield-ppt-selected-pack-actions">
-                <v-btn-toggle
-                  :model-value="getPackColumn(page, pack.id)"
-                  mandatory
-                  color="primary"
-                  density="compact"
-                  class="yield-ppt-pack-column-toggle"
-                  @update:model-value="setPackColumn(page, pack.id, $event)"
-                >
-                  <v-btn value="left" size="x-small">左栏</v-btn>
-                  <v-btn value="right" size="x-small">右栏</v-btn>
-                </v-btn-toggle>
+            </label>
+            <label>
+              <span>标题</span>
+              <input v-model.trim="page.title" type="text">
+            </label>
+            <label>
+              <span>说明</span>
+              <input v-model.trim="page.caption" type="text">
+            </label>
+            <label :class="{ 'yield-ppt-asset-ready': readyAsset(page.image) }">
+              <span>分页图</span>
+              <div class="yield-ppt-file-control">
+                <v-btn size="small" variant="outlined" :title="page.image.file?.name || '上传 PNG 或 JPG'" @click="chooseImage(page.image)">
+                  {{ page.image.file ? '替换图' : '上传图' }}
+                </v-btn>
                 <v-btn
-                  icon="mdi-chevron-up"
-                  size="x-small"
+                  size="small"
                   variant="text"
-                  :disabled="packIndex === 0"
-                  title="上移礼包"
-                  @click="movePackInPage(page, packIndex, -1)"
-                />
-                <v-btn
-                  icon="mdi-chevron-down"
-                  size="x-small"
-                  variant="text"
-                  :disabled="packIndex === getSelectedPacks(page).length - 1"
-                  title="下移礼包"
-                  @click="movePackInPage(page, packIndex, 1)"
-                />
-                <v-btn
-                  icon="mdi-close"
-                  size="x-small"
-                  variant="text"
-                  title="移除礼包"
-                  @click="removePackFromPage(page, pack.id)"
-                />
+                  :disabled="!hasAsset(page.image)"
+                  title="预览当前礼包分页图"
+                  @click="openImagePreview('礼包分页图', page.image)">查看成图</v-btn>
               </div>
-            </li>
-          </ol>
-          <div class="yield-ppt-row-actions">
-            <v-btn
-              icon="mdi-content-copy"
-              size="small"
-              variant="text"
-              title="复制礼包分页"
-              @click="copyPackPage(index)"
-            />
-            <v-btn
-              icon="mdi-chevron-up"
-              size="small"
-              variant="text"
-              :disabled="index === 0"
-              title="上移礼包分页"
-              @click="movePackPage(index, -1)"
-            />
-            <v-btn
-              icon="mdi-chevron-down"
-              size="small"
-              variant="text"
-              :disabled="index === packPages.length - 1"
-              title="下移礼包分页"
-              @click="movePackPage(index, 1)"
-            />
-            <v-btn icon="mdi-close" size="small" variant="text" title="移除礼包页" @click="removePackPage(index)" />
-          </div>
-          <small>{{ page.image.path }}</small>
-        </div>
-      </div>
-    </section>
-
-    <section class="yield-ppt-section">
-      <div class="yield-ppt-section-heading">
-        <h2>培养成本分页</h2>
-        <div class="yield-ppt-cultivation-heading-actions">
-          <v-switch
-            v-model="hideCultivationSkillIconColumn"
-            label="隐藏技能/精二图标列"
-            color="primary"
-            density="compact"
-            hide-details
-            inset
-          />
-          <v-btn icon="mdi-plus" size="small" variant="text" title="增加培养成本页" @click="addCultivationPage" />
-        </div>
-      </div>
-      <div v-if="cultivationPages.length === 0" class="yield-ppt-empty">未添加培养成本页</div>
-      <div v-else class="yield-ppt-rows">
-        <div v-for="(page, index) in cultivationPages" :key="page.id" class="yield-ppt-row yield-ppt-cultivation-row">
-          <label>
-            <span>干员</span>
-            <el-select
-              v-model="page.operatorId"
-              filterable
-              :loading="cultivationDataLoading"
-              placeholder="选择干员"
-              @change="selectCultivationOperator(page)"
-            >
-              <el-option
-                v-for="operator in cultivationOperatorOptions"
-                :key="operator.charId"
-                :label="`${operator.name} · ${operator.rarity} 星`"
-                :value="operator.charId"
-              />
-            </el-select>
-            <div
-              v-if="isCultivationPortraitMissing(page) || hasAsset(page.portrait)"
-              class="yield-ppt-cultivation-portrait-upload"
-            >
-              <small v-if="isCultivationPortraitMissing(page)">未匹配到立绘</small>
-              <input
-                type="file"
-                accept="image/png,image/jpeg"
-                @change="selectCultivationPortrait(page, $event)"
-              >
-            </div>
-          </label>
-          <label>
-            <span>说明</span>
-            <input v-model.trim="page.caption" type="text">
-          </label>
-          <label :class="{ 'yield-ppt-asset-ready': hasAsset(page.image) }">
-            <span>分页图</span>
-            <div class="yield-ppt-file-control">
-              <input type="file" accept="image/png,image/jpeg" @change="selectAsset(page.image, $event)">
+            </label>
+            <div class="yield-ppt-pack-page-tools">
               <v-btn
-                icon="mdi-image-outline"
                 size="small"
                 variant="text"
-                :disabled="!hasAsset(page.image)"
-                title="预览当前培养成本图"
-                @click="openImagePreview('培养成本分页图', page.image)"
-              />
+                :disabled="getSelectedPacks(page).length === 0"
+                title="预览礼包分页"
+                @click="openPackPreview(page)">预览</v-btn>
+              <v-btn
+                size="small"
+                variant="tonal" color="primary"
+                :disabled="packDataLoading || getSelectedPacks(page).length === 0"
+                title="生成礼包分页图"
+                @click="runWorkflow('single', page.image)">生成</v-btn>
             </div>
-          </label>
-          <div class="yield-ppt-cultivation-page-tools">
-            <v-btn
-              icon="mdi-eye-outline"
-              size="small"
-              variant="text"
-              :disabled="!getCultivationOperator(page)"
-              title="预览培养成本分页"
-              @click="openCultivationPreview(page)"
-            />
-            <v-btn
-              icon="mdi-image-sync-outline"
-              size="small"
-              variant="text"
-              :loading="exportingCultivationPageId === page.id"
-              :disabled="cultivationDataLoading || !getCultivationOperator(page)"
-              title="生成培养成本分页图"
-              @click="generateCultivationPageImage(page, index)"
-            />
+            <ol v-if="page.selectedPackIds.length > 0" class="yield-ppt-selected-pack-list">
+              <li v-for="(pack, packIndex) in getSelectedPacks(page)" :key="pack.id">
+                <span>{{ packIndex + 1 }}</span>
+                <strong>{{ pack.officialName || pack.name }}</strong>
+                <div class="yield-ppt-selected-pack-actions">
+                  <v-btn-toggle
+                    :model-value="getPackColumn(page, pack.id)"
+                    mandatory
+                    color="primary"
+                    density="compact"
+                    class="yield-ppt-pack-column-toggle"
+                    @update:model-value="setPackColumn(page, pack.id, $event)"
+                  >
+                    <v-btn value="left" size="x-small">左栏</v-btn>
+                    <v-btn value="right" size="x-small">右栏</v-btn>
+                  </v-btn-toggle>
+                  <v-btn
+                    icon="mdi-chevron-up"
+                    size="x-small"
+                    variant="text"
+                    :disabled="packIndex === 0"
+                    title="上移礼包"
+                    @click="movePackInPage(page, packIndex, -1)"
+                  />
+                  <v-btn
+                    icon="mdi-chevron-down"
+                    size="x-small"
+                    variant="text"
+                    :disabled="packIndex === getSelectedPacks(page).length - 1"
+                    title="下移礼包"
+                    @click="movePackInPage(page, packIndex, 1)"
+                  />
+                  <v-btn
+                    icon="mdi-close"
+                    size="x-small"
+                    variant="text"
+                    title="移除礼包"
+                    @click="removePackFromPage(page, pack.id)"
+                  />
+                </div>
+              </li>
+            </ol>
+            <div class="yield-ppt-row-actions">
+              <v-btn
+                icon="mdi-content-copy"
+                size="small"
+                variant="text"
+                title="复制礼包分页"
+                @click="copyPackPage(index)"
+              />
+              <v-btn
+                icon="mdi-chevron-up"
+                size="small"
+                variant="text"
+                :disabled="index === 0"
+                title="上移礼包分页"
+                @click="movePackPage(index, -1)"
+              />
+              <v-btn
+                icon="mdi-chevron-down"
+                size="small"
+                variant="text"
+                :disabled="index === packPages.length - 1"
+                title="下移礼包分页"
+                @click="movePackPage(index, 1)"
+              />
+              <v-btn icon="mdi-close" size="small" variant="text" title="移除礼包页" @click="removePackPage(index)" />
+            </div>
+            <small>{{ page.image.path }}</small>
           </div>
-          <div class="yield-ppt-row-actions">
-            <v-btn
-              icon="mdi-content-copy"
-              size="small"
-              variant="text"
-              title="复制培养成本分页"
-              @click="copyCultivationPage(index)"
-            />
-            <v-btn
-              icon="mdi-chevron-up"
-              size="small"
-              variant="text"
-              :disabled="index === 0"
-              title="上移培养成本分页"
-              @click="moveCultivationPage(index, -1)"
-            />
-            <v-btn
-              icon="mdi-chevron-down"
-              size="small"
-              variant="text"
-              :disabled="index === cultivationPages.length - 1"
-              title="下移培养成本分页"
-              @click="moveCultivationPage(index, 1)"
-            />
-            <v-btn icon="mdi-close" size="small" variant="text" title="移除培养成本页" @click="removeCultivationPage(index)" />
-          </div>
-          <small>{{ page.image.path }}</small>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <section class="yield-ppt-section">
+        <div class="yield-ppt-section-heading">
+          <h2>培养成本分页</h2>
+          <div class="yield-ppt-cultivation-heading-actions">
+            <input ref="characterInput" type="file" hidden accept=".json" @change="importCharacters">
+            <v-btn variant="text" size="small" @click="characterInput.click()">导入干员 JSON</v-btn>
+            <el-select v-model="batchOperators" multiple filterable clearable collapse-tags placeholder="多选干员">
+              <el-option v-for="op in cultivationOperatorOptions" :key="op.charId" :label="op.name" :value="op.charId" />
+            </el-select>
+            <v-btn variant="tonal" color="primary" size="small" :disabled="!batchOperators.length" @click="addOperators(batchOperators)">批量添加</v-btn>
+            <v-switch
+              v-model="hideCultivationSkillIconColumn"
+              label="隐藏技能/精二图标列"
+              color="primary"
+              density="compact"
+              hide-details
+              inset
+            />
+            <v-btn size="small" variant="text" title="增加培养成本页" @click="addCultivationPage">添加培养页</v-btn>
+          </div>
+        </div>
+        <div v-if="cultivationPages.length === 0" class="yield-ppt-empty">未添加培养成本页</div>
+        <div v-else class="yield-ppt-rows">
+          <div v-for="(page, index) in cultivationPages" :key="page.id" :id="`cultivation-${index}`" tabindex="-1" class="yield-ppt-row yield-ppt-cultivation-row">
+            <label>
+              <span>干员</span>
+              <el-select
+                v-model="page.operatorId"
+                filterable
+                :loading="cultivationDataLoading"
+                placeholder="选择干员"
+                @change="selectCultivationOperator(page)"
+              >
+                <el-option
+                  v-for="operator in cultivationOperatorOptions"
+                  :key="operator.charId"
+                  :label="`${operator.name} · ${operator.rarity} 星`"
+                  :value="operator.charId"
+                />
+              </el-select>
+              <div
+                v-if="page.operatorId || hasAsset(page.portrait)"
+                class="yield-ppt-cultivation-portrait-upload"
+              >
+                <small>{{ isCultivationPortraitMissing(page) ? '未匹配到立绘，请上传' : '替换立绘（选填）' }}</small>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg"
+                  @change="selectCultivationPortrait(page, $event)"
+                >
+              </div>
+            </label>
+            <label>
+              <span>说明</span>
+              <input v-model.trim="page.caption" type="text">
+            </label>
+            <label :class="{ 'yield-ppt-asset-ready': readyAsset(page.image) }">
+              <span>分页图</span>
+              <div class="yield-ppt-file-control">
+                <v-btn size="small" variant="outlined" :title="page.image.file?.name || '上传 PNG 或 JPG'" @click="chooseImage(page.image)">
+                  {{ page.image.file ? '替换图' : '上传图' }}
+                </v-btn>
+                <v-btn
+                  size="small"
+                  variant="text"
+                  :disabled="!hasAsset(page.image)"
+                  title="预览当前培养成本图"
+                  @click="openImagePreview('培养成本分页图', page.image)">查看成图</v-btn>
+              </div>
+            </label>
+            <div class="yield-ppt-cultivation-page-tools">
+              <v-btn
+                size="small"
+                variant="text"
+                :disabled="!getCultivationOperator(page)"
+                title="预览培养成本分页"
+                @click="openCultivationPreview(page)">预览</v-btn>
+              <v-btn
+                size="small"
+                variant="tonal" color="primary"
+                :disabled="cultivationDataLoading || !getCultivationOperator(page)"
+                title="生成培养成本分页图"
+                @click="runWorkflow('single', page.image)">生成</v-btn>
+            </div>
+            <div class="yield-ppt-row-actions">
+              <v-btn
+                icon="mdi-content-copy"
+                size="small"
+                variant="text"
+                title="复制培养成本分页"
+                @click="copyCultivationPage(index)"
+              />
+              <v-btn
+                icon="mdi-chevron-up"
+                size="small"
+                variant="text"
+                :disabled="index === 0"
+                title="上移培养成本分页"
+                @click="moveCultivationPage(index, -1)"
+              />
+              <v-btn
+                icon="mdi-chevron-down"
+                size="small"
+                variant="text"
+                :disabled="index === cultivationPages.length - 1"
+                title="下移培养成本分页"
+                @click="moveCultivationPage(index, 1)"
+              />
+              <v-btn icon="mdi-close" size="small" variant="text" title="移除培养成本页" @click="removeCultivationPage(index)" />
+            </div>
+            <small>{{ page.image.path }}</small>
+          </div>
+        </div>
+      </section>
+
+    </div>
 
     <div class="material-detail-capture-layer" aria-hidden="true">
       <div
@@ -3401,6 +3393,10 @@ onBeforeUnmount(() => {
     <v-dialog v-model="imagePreviewOpen" max-width="1180">
       <v-card v-if="imagePreviewUrl" class="yield-ppt-image-preview-dialog">
         <v-card-title>{{ imagePreviewTitle }}</v-card-title>
+        <v-card-actions>
+          <v-btn variant="text" color="error" @click="removePreviewAsset">移除这张图</v-btn>
+          <v-btn variant="tonal" @click="closeImagePreview">关闭</v-btn>
+        </v-card-actions>
         <v-card-text>
           <img :src="imagePreviewUrl" :alt="imagePreviewTitle">
         </v-card-text>
@@ -3457,24 +3453,10 @@ onBeforeUnmount(() => {
   line-height: 1.2;
 }
 
-.yield-ppt-directory,
 .yield-ppt-section-heading,
 .yield-ppt-section-heading > div {
   display: flex;
   align-items: center;
-}
-
-.yield-ppt-directory {
-  gap: 12px;
-}
-
-.yield-ppt-directory strong {
-  max-width: 420px;
-  overflow: hidden;
-  color: var(--text);
-  font-size: 0.86rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .yield-ppt-section {
@@ -3484,14 +3466,16 @@ onBeforeUnmount(() => {
 }
 
 .yield-ppt-section-heading {
+  flex-wrap: wrap;
   min-height: 58px;
   justify-content: space-between;
   gap: 16px;
-  padding: 0 18px;
+  padding: 10px 18px;
   border-bottom: 1px solid var(--border);
 }
 
 .yield-ppt-section-heading > div {
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -3500,38 +3484,73 @@ onBeforeUnmount(() => {
   line-height: 1.3;
 }
 
-.yield-ppt-package-status-list {
+.workflow-body {
   display: grid;
-  gap: 5px;
-  margin: 0;
-  padding: 0 0 14px;
-  color: var(--muted);
-  font-size: 0.76rem;
-  font-weight: 400;
-  line-height: 1.35;
-  list-style: none;
+  gap: 12px;
+  padding: 14px 18px 18px;
+  color: var(--text);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
 }
-
-.yield-ppt-package-status-ready {
-  color: #20823a;
-}
-
-.yield-ppt-section-heading > div:first-child {
-  gap: 10px;
-}
-
-.yield-ppt-package-summary {
-  display: grid;
-  padding: 16px 18px;
-}
-
-.yield-ppt-directory-export {
+.workflow-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 0.76rem;
+  gap: 8px;
+  min-width: 0;
+}
+.issue-select { flex: 1 1 400px; min-width: 0; }
+.issue-select :deep(.el-select) { flex: 1 1 230px; max-width: 340px; }
+.issue-directory { justify-content: flex-end; }
+.yield-ppt-cultivation-heading-actions :deep(.el-select) { width: 170px; }
+.workflow-link:focus-visible { outline: 2px solid rgb(var(--v-theme-primary)); outline-offset: 3px; }
+#activity-kv .workflow-link { overflow-wrap: anywhere; min-width: 0; }
+.workflow-info { color: var(--text); }
+.workflow-errors { color: rgb(var(--v-theme-error)); }
+.workflow-list { border-block: 1px solid var(--border); }
+.workflow-row {
+  display: grid;
+  grid-template-columns: minmax(190px, 32%) 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+.workflow-row + .workflow-row { border-top: 1px solid var(--border); }
+.workflow-link {
+  text-align: left;
+  color: rgb(var(--v-theme-primary));
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.workflow-link:hover { text-decoration: underline; }
+.workflow-link small, .workflow-file small {
+  display: block;
+  margin-top: 3px;
+  color: var(--text);
+  font-size: .75rem;
+  font-weight: 400;
+}
+.workflow-file {
+  background: var(--console-bg);
+  padding: 6px 10px;
+  font-size: .81rem;
+  color: var(--el-color-warning-dark-2);
+  border: 1px solid transparent;
+  border-radius: 5px;
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.workflow-file:hover { border-color: currentColor; }
+.workflow-file.ready { color: var(--el-color-success-dark-2); }
+.workflow-file.optional { color: var(--text); }
+.yield-ppt-row:focus, #activity-kv:focus { outline: 2px solid rgb(var(--v-theme-primary)); }
+.yield-ppt-row, #activity-kv { scroll-margin-top: 76px; }
+.yield-ppt-file-control :deep(.v-btn) { min-width: 0; padding-inline: 8px; }
+@media (max-width: 760px) {
+  .workflow-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .issue-select :deep(.el-select) { flex-basis: 100%; }
+  .workflow-body { padding-inline: 12px; }
 }
 
 .yield-ppt-hidden-input {
@@ -3549,6 +3568,7 @@ onBeforeUnmount(() => {
 
 .yield-ppt-row {
   display: grid;
+  align-items: start;
   position: relative;
   gap: 12px;
   padding: 16px 18px 32px;
@@ -3615,8 +3635,8 @@ onBeforeUnmount(() => {
 .yield-ppt-store-row {
   grid-template-columns:
     minmax(150px, 0.75fr)
-    minmax(230px, 1.15fr)
-    minmax(120px, 0.55fr)
+    minmax(300px, 1.3fr)
+    minmax(200px, 0.85fr)
     minmax(240px, 1.35fr);
 }
 
@@ -3696,6 +3716,7 @@ onBeforeUnmount(() => {
 
 .yield-ppt-file-control {
   display: flex;
+  flex-wrap: wrap;
   min-width: 0;
   align-items: center;
   gap: 4px;
@@ -3735,13 +3756,17 @@ onBeforeUnmount(() => {
 
 .yield-ppt-pack-page-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: end;
+  align-self: center;
   gap: 2px;
 }
 
 .yield-ppt-cultivation-page-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: end;
+  align-self: center;
   gap: 2px;
 }
 
@@ -3812,7 +3837,7 @@ onBeforeUnmount(() => {
   padding-bottom: 1px;
 }
 
-.yield-ppt-row small {
+.yield-ppt-row > small {
   position: absolute;
   right: 18px;
   bottom: 10px;
@@ -4151,7 +4176,8 @@ onBeforeUnmount(() => {
   background: #1b1e24;
 }
 
-@media (max-width: 980px) {
+@media (max-width: 1140px) {
+  .yield-ppt-store-row,
   .yield-ppt-material-row,
   .yield-ppt-pack-row,
   .yield-ppt-cultivation-row {
@@ -4163,9 +4189,8 @@ onBeforeUnmount(() => {
   }
 
   .yield-ppt-row-actions {
-    position: absolute;
-    right: 12px;
-    top: 9px;
+    grid-column: 1 / -1;
+    justify-content: flex-end;
   }
 
   .yield-ppt-selected-pack-list {
@@ -4183,20 +4208,11 @@ onBeforeUnmount(() => {
     align-items: start;
   }
 
-  .yield-ppt-directory {
-    align-items: start;
-    flex-direction: column;
-  }
-
-  .yield-ppt-directory strong {
-    max-width: 100%;
-  }
-
   .yield-ppt-material-row,
   .yield-ppt-store-row,
   .yield-ppt-pack-row,
   .yield-ppt-cultivation-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .yield-ppt-material-average-fields {

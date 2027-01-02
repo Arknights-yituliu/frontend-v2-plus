@@ -951,6 +951,7 @@ onBeforeUnmount(() => {
     <section class="maker-panel preview-panel">
       <div class="panel-header">
         <h2>制图区</h2>
+        <v-btn to="/lb/yield-ppt" color="primary" variant="tonal" size="small">批量制图与 PPT 素材包</v-btn>
       </div>
 
       <div class="preview-shell">
